@@ -5,7 +5,9 @@ export type WorldId =
   | 'world-4'
   | 'world-5'
   | 'world-6'
-  | 'world-7';
+  | 'world-7'
+  | 'world-8'
+  | 'world-9';
 
 export type EngineType =
   | 'bug_hunter'
@@ -13,9 +15,27 @@ export type EngineType =
   | 'missing_code'
   | 'predict_output'
   | 'robot_programmer'
-  | 'final_boss';
+  | 'final_boss'
+  | 'fix_indentation'
+  | 'spot_the_bug'
+  | 'build_code';
 
-export type DifficultyLevel = 'Starter' | 'Core' | 'Challenge' | 'Boss';
+export type DifficultyLevel =
+  | 'Starter'
+  | 'Core'
+  | 'Challenge'
+  | 'Boss'
+  | 'EASY'
+  | 'MEDIUM'
+  | 'CHALLENGE';
+
+export type DifficultyTier = 'EASY' | 'MEDIUM' | 'CHALLENGE';
+
+export function getDifficultyTier(diff: DifficultyLevel): DifficultyTier {
+  if (diff === 'EASY' || diff === 'Starter') return 'EASY';
+  if (diff === 'MEDIUM' || diff === 'Core') return 'MEDIUM';
+  return 'CHALLENGE';
+}
 
 export type TopicTag =
   | 'Output & Syntax'
@@ -24,6 +44,8 @@ export type TopicTag =
   | 'Arithmetic & Comparisons'
   | 'Conditionals (if/elif/else)'
   | 'For Loops & range()'
+  | 'While Loops & Counters'
+  | 'Calculators & Currency'
   | 'Combined Problem Solving';
 
 export interface WorldMetadata {
@@ -48,6 +70,7 @@ export interface TestCase {
   id: string;
   description: string;
   simulatedInputs?: string[];
+  simulatedRandomValues?: number[];
   expectedOutput: string;
   requiredTokens?: string[];
   forbiddenTokens?: string[];
@@ -76,9 +99,58 @@ export interface RobotGridConfig {
   optimalLineCount?: number;
 }
 
+export interface SpotBugOption {
+  id: string;
+  label: string;
+  isCorrect: boolean;
+  feedback: string;
+}
+
+export interface SpotBugConfig {
+  /** 0-based line indices accepted as the buggy line (e.g. loop header or last line inside loop) */
+  buggyLineIndices: number[];
+  questionPrompt: string;
+  options: SpotBugOption[];
+}
+
+export interface ForRangeVisualisation {
+  kind: 'for_range';
+  loopVariable: string;
+  start: number;
+  stop: number;
+  step: number;
+  valuesGenerated: number[];
+  excludedValue: number;
+  iterations: Array<{
+    iterationNumber: number;
+    variableValue: number;
+    printedOutput?: string;
+  }>;
+  summaryText: string;
+}
+
+export interface WhileLoopVisualisation {
+  kind: 'while_loop';
+  variableName: string;
+  conditionText: string;
+  isInfiniteLoop?: boolean;
+  steps: Array<{
+    stepNumber: number;
+    currentValue: string;
+    conditionChecked: string;
+    conditionResult: boolean;
+    codeExecuted: string;
+    updatedValue: string;
+    didBreak?: boolean;
+  }>;
+  summaryText: string;
+}
+
+export type LoopVisualisation = ForRangeVisualisation | WhileLoopVisualisation;
+
 export interface Challenge {
   id: string;
-  number: number; // 1 to 30
+  number: number; // 1 to 70
   title: string;
   worldId: WorldId;
   worldName: string;
@@ -87,11 +159,13 @@ export interface Challenge {
   topicTag: TopicTag;
   engineType: EngineType;
   mission: string;
+  /** Detailed educational explanation displayed after answering */
+  explanation?: string;
   /** Initial lines of code shown in editor or predictor */
   initialLines: string[];
-  /** 0-based line indices that are editable (for bug_hunter, missing_code, final_boss) */
+  /** 0-based line indices that are editable */
   editableLineIndices: number[];
-  /** Shuffled blocks for code_builder */
+  /** Shuffled blocks for code_builder (TYPE D — Order the Code) */
   shuffledBlocks?: string[];
   /** Accepted block orderings (arrays of strings matching lines) */
   acceptedBlockOrders?: string[][];
@@ -99,6 +173,10 @@ export interface Challenge {
   missingBlanks?: MissingBlankSpec[];
   /** Robot grid configuration for robot_programmer */
   robotConfig?: RobotGridConfig;
+  /** Spot the Bug configuration for spot_the_bug (TYPE F) */
+  spotBugConfig?: SpotBugConfig;
+  /** Optional explicit loop visualisation override */
+  loopVisualisation?: LoopVisualisation;
   /** Canonical correct full code */
   correctSolution: string;
   /** Accepted equivalent full code variations (normalised) */
@@ -109,11 +187,13 @@ export interface Challenge {
   acceptedOutputs?: string[];
   /** Simulated user inputs when running input() statements */
   simulatedInputs?: string[];
+  /** Simulated random integers when running random.randint(a, b) */
+  simulatedRandomValues?: number[];
   /** Required concepts/tokens that must be present in the code */
   requiredTokens: string[];
   /** Test cases used by deterministic validator */
   testCases: TestCase[];
-  /** Three progressive hints: [Question, Line/Rule, Example] */
+  /** Three progressive hints: [Small clue, Specific explanation, Worked example] */
   hints: [string, string, string];
   /** Supportive message on completion */
   successFeedback: string;
@@ -130,9 +210,11 @@ export interface ValidationResult {
   outputValid: boolean;
   terminalOutput: string;
   feedbackMessage: string;
+  educationalExplanation?: string;
   matchedErrorRule?: string;
   passedTestCases: number;
   totalTestCases: number;
+  loopVisualisation?: LoopVisualisation;
   robotPath?: Array<{
     x: number;
     y: number;
@@ -161,7 +243,12 @@ export interface PracticeState {
   reducedMotion: boolean;
 }
 
-export type SessionStatus = 'lobby' | 'active' | 'paused' | 'leaderboard' | 'completed';
+export type SessionStatus =
+  | 'lobby'
+  | 'active'
+  | 'paused'
+  | 'leaderboard'
+  | 'completed';
 
 export interface ChallengePack {
   id: string;
@@ -169,6 +256,7 @@ export interface ChallengePack {
   description: string;
   worldIds: WorldId[];
   challengeIds: string[];
+  badgeLabel?: string;
 }
 
 export interface GameSession {
@@ -221,4 +309,3 @@ export interface LeaderboardEntry {
   currentRoundPoints: number;
   currentRoundSubmitted: boolean;
 }
-

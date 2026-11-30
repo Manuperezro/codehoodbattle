@@ -14,6 +14,10 @@ import {
   Eye,
   Bot,
   ShieldCheck,
+  AlignLeft,
+  Search,
+  Wrench,
+  Repeat,
 } from 'lucide-react';
 import { CHALLENGES, WORLDS } from './data/challenges';
 import { isSupabaseConfigured } from './lib/supabase';
@@ -144,6 +148,9 @@ export const App: React.FC = () => {
             <div>
               <div className="font-display font-extrabold text-lg sm:text-xl tracking-tight text-white flex items-center gap-2">
                 PYTHON CODE ARENA
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40">
+                  2.0
+                </span>
                 <span
                   className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border ${
                     isSupabaseConfigured
@@ -194,7 +201,7 @@ export const App: React.FC = () => {
               }`}
             >
               <BookOpen className="w-4 h-4" />
-              Practice Arena ({completedCount}/30)
+              Practice Arena ({completedCount}/{CHALLENGES.length})
             </button>
 
             <button
@@ -239,7 +246,7 @@ export const App: React.FC = () => {
               <div className="max-w-3xl space-y-5">
                 <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-mono font-bold uppercase">
                   <Sparkles className="w-4 h-4" />
-                  Gateway Qualifications Level 2 • Unit T/618/3703
+                  Gateway Qualifications Level 2 • Unit T/618/3703 • Python Battle 2.0
                 </div>
 
                 <h1 className="text-3xl sm:text-5xl font-display font-extrabold text-white leading-tight">
@@ -250,7 +257,7 @@ export const App: React.FC = () => {
                 </h1>
 
                 <p className="text-base sm:text-lg text-slate-200 leading-relaxed">
-                  Welcome to <strong>Python Code Arena</strong>! Instead of multiple-choice quizzes, you will write, fix, order and debug real Python code across <strong>30 interactive challenges</strong> and <strong>7 coding worlds</strong>.
+                  Welcome to <strong>Python Code Arena 2.0</strong>! Instead of multiple-choice quizzes, you will write, fix, indent, order and debug real Python code across <strong>{CHALLENGES.length} interactive challenges</strong>, <strong>{WORLDS.length} coding worlds</strong>, and <strong>animated loop visualisers</strong>.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -291,10 +298,10 @@ export const App: React.FC = () => {
                   <BookOpen className="w-6 h-6 text-teal-400" />
                 </div>
                 <h2 className="text-2xl font-display font-bold text-white">
-                  Practice Arena
+                  Practice Arena ({CHALLENGES.length} Challenges)
                 </h2>
                 <p className="text-sm text-slate-300">
-                  Practise at your own pace across 7 worlds (Weeks 1 to 7). Use 3-step progressive hints, earn stars and XP, and track your strongest Python topics with zero time pressure.
+                  Practise at your own pace across 9 worlds: Python Basics, Variables &amp; Booleans, Input &amp; Conversion, Operators, Conditionals, For Loops, While Loops &amp; Random Numbers, Calculators &amp; Currency Conversion, and Final Boss tasks.
                 </p>
                 <button
                   type="button"
@@ -313,10 +320,10 @@ export const App: React.FC = () => {
                   <Trophy className="w-6 h-6 text-amber-400" />
                 </div>
                 <h2 className="text-2xl font-display font-bold text-white">
-                  Live Championship
+                  Live Championship Battles
                 </h2>
                 <p className="text-sm text-slate-300">
-                  Join your lecturer&apos;s live classroom competition using a 6-digit Game PIN and nickname. Solve Python challenges round by round and climb the live podium!
+                  Teachers can host Mixed Revision Battles, Loop-Only Battles, Debugging Battles, Calculator Battles, or custom topic battles. Students join with a 6-digit Game PIN and nickname!
                 </p>
                 <div className="flex items-center gap-4 pt-1">
                   <button
@@ -331,48 +338,58 @@ export const App: React.FC = () => {
                     onClick={() => setView('teacher')}
                     className="text-sm font-bold text-amber-300 hover:text-amber-200"
                   >
-                    Lecturer: Host Game →
+                    Lecturer: Host Battle →
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Six Interactive Minigame Engines Showcase */}
+            {/* Interactive Question Types Showcase (Types A to G + Loop Visualiser) */}
             <div className="space-y-3">
               <h2 className="text-xl font-display font-bold text-white">
-                Six Interactive Python Coding Engines
+                Interactive Coding Activities &amp; Loop Visualisers
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   {
+                    icon: <Eye className="w-5 h-5 text-sky-400" />,
+                    title: 'Type A • Predict the Output',
+                    desc: 'Trace programs & loops to predict exact terminal output with visual step explanations.',
+                  },
+                  {
                     icon: <Bug className="w-5 h-5 text-rose-400" />,
-                    title: '1. Bug Hunter',
-                    desc: 'Click directly into broken Python lines and type syntax fixes.',
+                    title: 'Type B • Fix the Broken Code',
+                    desc: 'Edit broken Python directly to repair data types, int()/float(), and syntax errors.',
+                  },
+                  {
+                    icon: <AlignLeft className="w-5 h-5 text-indigo-400" />,
+                    title: 'Type C • Fix the Indentation',
+                    desc: 'Indent loop and conditional blocks with visible whitespace dots (····) and +4 space controls.',
                   },
                   {
                     icon: <Layers className="w-5 h-5 text-teal-400" />,
-                    title: '2. Code Builder',
-                    desc: 'Drag and drop or use keyboard buttons to put shuffled code in order.',
+                    title: 'Type D • Order the Code',
+                    desc: 'Drag and drop or use keyboard Move Up/Down buttons to arrange shuffled code.',
                   },
                   {
                     icon: <Puzzle className="w-5 h-5 text-amber-400" />,
-                    title: '3. Missing Code',
-                    desc: 'Complete missing operators, int()/float() conversions and loop variables.',
+                    title: 'Type E • Complete Missing Code',
+                    desc: 'Type missing keywords like range, int, float, elif, or, break and random.randint.',
                   },
                   {
-                    icon: <Eye className="w-5 h-5 text-sky-400" />,
-                    title: '4. Predict the Output',
-                    desc: 'Trace variables and print statements to predict exact terminal output.',
+                    icon: <Search className="w-5 h-5 text-fuchsia-400" />,
+                    title: 'Type F • Spot the Bug',
+                    desc: 'Flag the exact line causing a bug or infinite while loop and diagnose why it happens.',
                   },
                   {
-                    icon: <Bot className="w-5 h-5 text-emerald-400" />,
-                    title: '5. Robot Programmer',
-                    desc: 'Guide Robo-Py across a 2D obstacle grid using Python for loops.',
+                    icon: <Wrench className="w-5 h-5 text-cyan-400" />,
+                    title: 'Type G • Build the Code',
+                    desc: 'Write formulas for GBP-to-EUR currency converters (£1 = €1.20) and calculators.',
                   },
                   {
-                    icon: <Trophy className="w-5 h-5 text-orange-400" />,
-                    title: '6. Final Boss Challenges',
-                    desc: 'Repair multi-line programs like Cinema Ticket Machine & Guess the Number.',
+                    icon: <Repeat className="w-5 h-5 text-purple-400" />,
+                    title: 'Loop & Robot Visualisers',
+                    desc: 'Watch animated range(start, stop, step) progressions, while counters, and Robo-Py paths!',
                   },
                 ].map((eng) => (
                   <div
@@ -393,12 +410,12 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            {/* 7 Worlds Curriculum Map */}
+            {/* 9 Worlds Curriculum Map */}
             <div className="space-y-3">
               <h2 className="text-xl font-display font-bold text-white">
-                Seven Curriculum Worlds (30 Challenges)
+                Nine Curriculum Worlds ({CHALLENGES.length} Challenges)
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {WORLDS.map((w) => (
                   <button
                     key={w.id}
@@ -443,7 +460,7 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-teal-400" />
             <span>
-              <strong>Python Code Arena</strong> • Gateway Qualifications Level 2 Computer Programming (T/618/3703)
+              <strong>Python Code Arena 2.0</strong> • Gateway Qualifications Level 2 Computer Programming (T/618/3703)
             </span>
           </div>
           <div>
@@ -456,4 +473,3 @@ export const App: React.FC = () => {
     </div>
   );
 };
-

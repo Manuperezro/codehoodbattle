@@ -9,7 +9,10 @@ import {
   updateDemoSessionStatus,
 } from '../services/championshipService';
 import { ChallengeProgress } from '../types/game';
-import { validateChallengeSubmission } from '../utils/pythonValidator';
+import {
+  simulatePythonProgram,
+  validateChallengeSubmission,
+} from '../utils/pythonValidator';
 import {
   calculateChampionshipScore,
   calculatePracticeStars,
@@ -37,10 +40,10 @@ globalThis.localStorage = {
   },
 };
 
-describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
-  it('defines exactly 7 worlds and 30 challenges in sequence', () => {
-    expect(WORLDS.length).toBe(7);
-    expect(CHALLENGES.length).toBe(30);
+describe('Python Code Arena 2.0 — Curriculum & 70 Challenges Integrity', () => {
+  it('defines 9 worlds and 70 challenges (original 30 + 40 new challenges) in sequence', () => {
+    expect(WORLDS.length).toBe(9);
+    expect(CHALLENGES.length).toBe(70);
 
     CHALLENGES.forEach((ch, idx) => {
       expect(ch.number).toBe(idx + 1);
@@ -54,7 +57,7 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
     });
   });
 
-  it('validates the canonical correctSolution for all 30 challenges', () => {
+  it('validates the canonical correctSolution for all 70 challenges', () => {
     for (const challenge of CHALLENGES) {
       const result = validateChallengeSubmission(
         challenge,
@@ -65,10 +68,11 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
         `Challenge ${challenge.id} (${challenge.title}) failed canonical solution: ${result.feedbackMessage}`
       ).toBe(true);
       expect(result.passedTestCases).toBe(challenge.testCases.length);
+      expect(Boolean(result.educationalExplanation)).toBe(true);
     }
   });
 
-  it('validates all acceptedEquivalents (e.g. single quotes, spacing, block orders) across all 30 challenges', () => {
+  it('validates all acceptedEquivalents (e.g. single quotes, spacing, block orders, currency formulas) across all 70 challenges', () => {
     for (const challenge of CHALLENGES) {
       for (const eqCode of challenge.acceptedEquivalents) {
         const result = validateChallengeSubmission(challenge, eqCode);
@@ -80,11 +84,20 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
     }
   });
 
-  it('rejects broken initial code on Bug Hunter, Missing Code, Code Builder, and Final Boss challenges', () => {
+  it('rejects broken initial code on Bug Hunter, Fix Indentation, Missing Code, Code Builder, Build Code, Spot the Bug, and Final Boss challenges', () => {
     for (const challenge of CHALLENGES) {
       if (challenge.engineType === 'predict_output') {
         const emptyPred = validateChallengeSubmission(challenge, '');
         expect(emptyPred.isValid).toBe(false);
+        continue;
+      }
+
+      if (challenge.engineType === 'spot_the_bug') {
+        const wrongSpot = validateChallengeSubmission(
+          challenge,
+          'SPOT_BUG:line=-1:option='
+        );
+        expect(wrongSpot.isValid).toBe(false);
         continue;
       }
 
@@ -103,6 +116,48 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
     }
   });
 
+  it('validates interactive Spot the Bug (TYPE F) line and option selections', () => {
+    const ch61 = CHALLENGES.find((c) => c.id === 'ch-61')!;
+    // Correct line (2) and correct option
+    const validSpot = validateChallengeSubmission(
+      ch61,
+      'SPOT_BUG:line=2:option=opt-no-counter-update'
+    );
+    expect(validSpot.isValid).toBe(true);
+    expect(validSpot.loopVisualisation?.kind).toBe('while_loop');
+
+    // Wrong line (0)
+    const wrongLine = validateChallengeSubmission(
+      ch61,
+      'SPOT_BUG:line=0:option=opt-no-counter-update'
+    );
+    expect(wrongLine.isValid).toBe(false);
+    expect(wrongLine.matchedErrorRule).toBe('wrong_line');
+  });
+
+  it('prevents infinite while loops from freezing and generates for/while loop visualisations', () => {
+    const infSim = simulatePythonProgram(
+      'count = 1\nwhile count <= 5:\n    print(count)'
+    );
+    expect(infSim.ok).toBe(false);
+    expect(infSim.errorPattern).toBe('infinite_loop');
+    expect(infSim.loopVisualisation?.kind).toBe('while_loop');
+
+    const rangeSim = simulatePythonProgram(
+      'for i in range(20, 101, 30):\n    print(i)'
+    );
+    expect(rangeSim.ok).toBe(true);
+    expect(rangeSim.outputLines).toEqual(['20', '50', '80']);
+    expect(rangeSim.loopVisualisation?.kind).toBe('for_range');
+    if (rangeSim.loopVisualisation?.kind === 'for_range') {
+      expect(rangeSim.loopVisualisation.start).toBe(20);
+      expect(rangeSim.loopVisualisation.stop).toBe(101);
+      expect(rangeSim.loopVisualisation.step).toBe(30);
+      expect(rangeSim.loopVisualisation.valuesGenerated).toEqual([20, 50, 80]);
+      expect(rangeSim.loopVisualisation.excludedValue).toBe(110);
+    }
+  });
+
   it('rejects attempts that delete required concepts and hardcode output', () => {
     const ch07 = CHALLENGES.find((c) => c.id === 'ch-07')!;
     const spoofed = validateChallengeSubmission(ch07, 'print(60)');
@@ -118,13 +173,11 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
   });
 
   it('provides targeted error-specific feedback for common beginner mistakes', () => {
-    // Unclosed quotes in Challenge 1
     const ch01 = CHALLENGES.find((c) => c.id === 'ch-01')!;
     const res01 = validateChallengeSubmission(ch01, 'print("Hello World)');
     expect(res01.isValid).toBe(false);
     expect(res01.matchedErrorRule).toBe('missing_quote');
 
-    // Capital Print in Challenge 2
     const ch02 = CHALLENGES.find((c) => c.id === 'ch-02')!;
     const res02 = validateChallengeSubmission(
       ch02,
@@ -133,7 +186,6 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
     expect(res02.isValid).toBe(false);
     expect(res02.matchedErrorRule).toBe('uppercase_print');
 
-    // Missing colon in Challenge 17
     const ch17 = CHALLENGES.find((c) => c.id === 'ch-17')!;
     const res17 = validateChallengeSubmission(
       ch17,
@@ -142,7 +194,6 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
     expect(res17.isValid).toBe(false);
     expect(res17.matchedErrorRule).toBe('missing_colon');
 
-    // Single = in if condition in Challenge 19
     const ch19 = CHALLENGES.find((c) => c.id === 'ch-19')!;
     const res19 = validateChallengeSubmission(
       ch19,
@@ -151,7 +202,6 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
     expect(res19.isValid).toBe(false);
     expect(res19.matchedErrorRule).toBe('single_equals_in_if');
 
-    // Robot hitting laser barrier in Challenge 27
     const ch27 = CHALLENGES.find((c) => c.id === 'ch-27')!;
     const res27 = validateChallengeSubmission(ch27, 'move_down()');
     expect(res27.isValid).toBe(false);
@@ -159,7 +209,7 @@ describe('Python Code Arena — Curriculum & 30 Challenges Integrity', () => {
   });
 });
 
-describe('Python Code Arena — Transparent Scoring & Badges System', () => {
+describe('Python Code Arena 2.0 — Transparent Scoring & Badges System', () => {
   it('awards 3 stars for 0 hints, 2 stars for 1 hint, and 1 star for 2 or 3 hints in Practice Mode', () => {
     expect(calculatePracticeStars(0)).toBe(3);
     expect(calculatePracticeStars(1)).toBe(2);
@@ -206,7 +256,7 @@ describe('Python Code Arena — Transparent Scoring & Badges System', () => {
   });
 });
 
-describe('Python Code Arena — Kahoot-Style PIN, Session Flow & Duplicate Protection', () => {
+describe('Python Code Arena 2.0 — Kahoot-Style PIN, Session Flow & Duplicate Protection', () => {
   beforeEach(() => {
     globalThis.localStorage.clear();
   });
@@ -232,23 +282,18 @@ describe('Python Code Arena — Kahoot-Style PIN, Session Flow & Duplicate Prote
     });
     expect(created.session.pin).toMatch(/^\d{6}$/);
 
-    // Invalid PIN is rejected
     const badPinRes = await joinChampionshipWithPin('000000', 'CoderOne');
     expect(badPinRes.ok).toBe(false);
 
-    // Valid PIN joins lobby
     const joinRes = await joinChampionshipWithPin(created.session.pin, 'CoderOne');
     expect(joinRes.ok).toBe(true);
     expect(joinRes.player?.nickname).toBe('CoderOne');
 
-    // Rejoin ticket is saved
     const ticket = getSavedRejoinTicket();
     expect(ticket?.nickname).toBe('CoderOne');
 
-    // Start round 1
     updateDemoSessionStatus('active', 0);
 
-    // First correct submission awards points
     const firstChallengeId = created.session.challengeIds[0];
     const firstCh = CHALLENGES.find((c) => c.id === firstChallengeId)!;
     const sub1 = await submitChampionshipRoundCode({
@@ -264,7 +309,6 @@ describe('Python Code Arena — Kahoot-Style PIN, Session Flow & Duplicate Prote
     expect(sub1.ok).toBe(true);
     expect(sub1.pointsAwarded).toBe(150);
 
-    // Duplicate submission in the same round awards 0 extra points
     const sub2 = await submitChampionshipRoundCode({
       sessionId: created.session.id,
       playerId: joinRes.player!.id,

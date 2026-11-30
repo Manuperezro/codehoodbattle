@@ -11,6 +11,9 @@ import {
   PauseCircle,
   Trophy,
   RefreshCw,
+  Flame,
+  BookOpen,
+  BarChart3,
 } from 'lucide-react';
 import { CHALLENGES } from '../data/challenges';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -27,6 +30,7 @@ import {
   GameSession,
   RoundSubmission,
   SessionPlayer,
+  TopicTag,
 } from '../types/game';
 import { ChallengeArena } from './ChallengeArena';
 import { LiveLeaderboard } from './LiveLeaderboard';
@@ -47,7 +51,10 @@ export const StudentChampionshipView: React.FC = () => {
   const savedTicket = getSavedRejoinTicket();
 
   // Synchronise state in Demo Mode or via Supabase Realtime
-  const refreshSessionState = async (activeSessionId: string, activePlayerId: string) => {
+  const refreshSessionState = async (
+    activeSessionId: string,
+    activePlayerId: string
+  ) => {
     if (isSupabaseConfigured && supabase) {
       const { data: sData } = await supabase
         .from('game_sessions')
@@ -138,11 +145,8 @@ export const StudentChampionshipView: React.FC = () => {
       refreshSessionState(session.id, player.id);
     };
 
-    // 1. Automatic 1.5s background polling so student screens ALWAYS advance rounds
-    // even if WebSockets or Postgres Replication notifications are delayed
     const pollTimer = setInterval(triggerRefresh, 1500);
 
-    // 2. Same-browser BroadcastChannel for instant (<10ms) multi-tab sync
     let bc: BroadcastChannel | null = null;
     try {
       if (typeof BroadcastChannel !== 'undefined') {
@@ -201,7 +205,6 @@ export const StudentChampionshipView: React.FC = () => {
       };
     }
 
-    // Listen to localStorage changes across tabs in Demo Mode
     window.addEventListener('storage', triggerRefresh);
     return () => {
       clearInterval(pollTimer);
@@ -215,7 +218,7 @@ export const StudentChampionshipView: React.FC = () => {
     setLastRoundScore(null);
   }, [session?.currentRoundIndex]);
 
-  // Automatically restore active student session on mount (if page refreshed or switched tabs)
+  // Automatically restore active student session on mount
   useEffect(() => {
     const ticket = getSavedRejoinTicket();
     if (!ticket || session || player) return;
@@ -279,6 +282,68 @@ export const StudentChampionshipView: React.FC = () => {
     setSession(null);
     setPlayer(null);
   };
+
+  // Compute student's current correct answer streak across rounds in this session
+  const studentStreak = React.useMemo(() => {
+    if (!session || !player) return 0;
+    const mySolvedRounds = new Set(
+      submissions
+        .filter((s) => s.playerId === player.id && s.isCorrect)
+        .map((s) => s.roundIndex)
+    );
+    let streak = 0;
+    const maxRoundToCheck = mySolvedRounds.has(session.currentRoundIndex)
+      ? session.currentRoundIndex
+      : session.currentRoundIndex - 1;
+    for (let r = maxRoundToCheck; r >= 0; r--) {
+      if (mySolvedRounds.has(r)) {
+        streak++;
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }, [session, player, submissions]);
+
+  // Compute topic-by-topic breakdown for the student across all challenges in this battle
+  const battleTopicBreakdown = React.useMemo(() => {
+    if (!session || !player) return [];
+    const mySolvedRoundSet = new Set(
+      submissions
+        .filter((s) => s.playerId === player.id && s.isCorrect)
+        .map((s) => s.roundIndex)
+    );
+
+    const map = new Map<
+      TopicTag,
+      { topic: TopicTag; total: number; solved: number; points: number }
+    >();
+
+    session.challengeIds.forEach((cid, rIdx) => {
+      const ch = CHALLENGES.find((c) => c.id === cid);
+      if (!ch) return;
+      const existing = map.get(ch.topicTag) || {
+        topic: ch.topicTag,
+        total: 0,
+        solved: 0,
+        points: 0,
+      };
+      existing.total += 1;
+      if (mySolvedRoundSet.has(rIdx)) {
+        existing.solved += 1;
+        const sub = submissions.find(
+          (s) =>
+            s.playerId === player.id &&
+            s.roundIndex === rIdx &&
+            s.isCorrect
+        );
+        existing.points += sub?.pointsAwarded || 100;
+      }
+      map.set(ch.topicTag, existing);
+    });
+
+    return Array.from(map.values());
+  }, [session, player, submissions]);
 
   // 1. Not joined yet -> Render Kahoot-style Join Screen
   if (!session || !player) {
@@ -412,7 +477,7 @@ export const StudentChampionshipView: React.FC = () => {
     );
   }
 
-  // 2. Classroom Waiting Lobby (Section 16)
+  // 2. Classroom Waiting Lobby
   if (session.status === 'lobby') {
     return (
       <div className="max-w-2xl mx-auto py-6 space-y-6 text-center">
@@ -547,9 +612,17 @@ export const StudentChampionshipView: React.FC = () => {
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm font-mono text-slate-300">
-            Playing as <strong className="text-sky-300">{player.nickname}</strong> • PIN:{' '}
-            <strong className="text-amber-300">{session.pin}</strong>
+          <div className="flex flex-wrap items-center gap-3 text-sm font-mono text-slate-300">
+            <span>
+              Playing as <strong className="text-sky-300">{player.nickname}</strong> • PIN:{' '}
+              <strong className="text-amber-300">{session.pin}</strong>
+            </span>
+            {studentStreak > 0 && (
+              <span className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold">
+                <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
+                {studentStreak} Round Streak!
+              </span>
+            )}
           </div>
 
           {!isSupabaseConfigured && (
@@ -588,6 +661,28 @@ export const StudentChampionshipView: React.FC = () => {
           )}
         </div>
 
+        {/* Round Summary Card (Between Rounds) */}
+        {!isFinal && currentChallenge && (
+          <div className="rounded-2xl border-2 border-sky-500/40 bg-slate-900/95 p-5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-mono uppercase text-sky-400 font-bold flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4" />
+                Round {session.currentRoundIndex + 1} Summary — #{currentChallenge.number}{' '}
+                {currentChallenge.title} ({currentChallenge.topicTag})
+              </div>
+              <span className="text-xs font-mono text-emerald-300">
+                Class Solved:{' '}
+                {allPlayers.filter((p) => p.currentRoundSubmitted).length} /{' '}
+                {allPlayers.length}
+              </span>
+            </div>
+            <p className="text-sm text-slate-200">
+              <strong className="text-amber-300">Key Takeaway:</strong>{' '}
+              {currentChallenge.explanation || currentChallenge.successFeedback}
+            </p>
+          </div>
+        )}
+
         <LiveLeaderboard
           entries={leaderboardEntries}
           currentRound={session.currentRoundIndex + 1}
@@ -596,6 +691,62 @@ export const StudentChampionshipView: React.FC = () => {
           isFinalPodium={isFinal}
           highlightPlayerId={player.id}
         />
+
+        {/* Final Topic-by-Topic Performance Breakdown (Section 7) */}
+        {isFinal && battleTopicBreakdown.length > 0 && (
+          <div className="rounded-3xl border-2 border-teal-500/50 bg-slate-900/95 p-6 shadow-xl space-y-4">
+            <div className="flex items-center gap-2.5 border-b border-slate-800 pb-3">
+              <BarChart3 className="w-6 h-6 text-teal-400" />
+              <div>
+                <h3 className="text-lg font-display font-bold text-white">
+                  Your Topic-by-Topic Battle Breakdown
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Review your accuracy across each programming topic in this championship
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {battleTopicBreakdown.map((item) => {
+                const pct =
+                  item.total > 0
+                    ? Math.round((item.solved / item.total) * 100)
+                    : 0;
+                return (
+                  <div
+                    key={item.topic}
+                    className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2"
+                  >
+                    <div className="font-display font-bold text-sm text-white">
+                      {item.topic}
+                    </div>
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-emerald-300">
+                        {item.solved} / {item.total} Solved ({pct}%)
+                      </span>
+                      <span className="text-amber-300 font-bold">
+                        +{item.points} pts
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full ${
+                          pct >= 80
+                            ? 'bg-emerald-400'
+                            : pct >= 50
+                            ? 'bg-amber-400'
+                            : 'bg-rose-400'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="text-center pt-4">
           <button
@@ -610,27 +761,72 @@ export const StudentChampionshipView: React.FC = () => {
     );
   }
 
+  const solvedRoundsSet = new Set(
+    submissions
+      .filter((s) => s.playerId === player.id && s.isCorrect)
+      .map((s) => s.roundIndex)
+  );
+
   // 5. Active Round Coding Screen
   return (
     <div className="space-y-5">
-      {/* Championship Round Status Bar */}
-      <div className="rounded-2xl border-2 border-sky-500/40 bg-slate-900/95 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="px-3 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-mono text-xs font-bold">
-            ROUND {session.currentRoundIndex + 1} OF {totalRounds}
-          </span>
-          <span className="text-sm font-display font-bold text-white">
-            {session.title}
-          </span>
+      {/* Championship Round Status Bar & Visual Progress Indicator */}
+      <div className="rounded-2xl border-2 border-sky-500/40 bg-slate-900/95 px-5 py-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="px-3 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-mono text-xs font-bold">
+              ROUND {session.currentRoundIndex + 1} OF {totalRounds}
+            </span>
+            <span className="text-sm font-display font-bold text-white">
+              {session.title}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {studentStreak > 0 && (
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 font-mono text-xs font-bold">
+                <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400" />
+                {studentStreak} Streak!
+              </span>
+            )}
+            <div className="font-mono text-slate-300">
+              Coder: <strong className="text-sky-300">{player.nickname}</strong>
+            </div>
+            <div className="font-mono text-amber-300 font-bold">
+              Total Score: {player.totalScore} pts
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <div className="font-mono text-slate-300">
-            Coder: <strong className="text-sky-300">{player.nickname}</strong>
-          </div>
-          <div className="font-mono text-amber-300 font-bold">
-            Total Score: {player.totalScore} pts
-          </div>
+        {/* Visual Progress Indicator (Segmented Bar across all rounds) */}
+        <div
+          className="flex items-center gap-1.5"
+          role="progressbar"
+          aria-valuenow={session.currentRoundIndex + 1}
+          aria-valuemin={1}
+          aria-valuemax={totalRounds}
+          aria-label={`Battle progress: Round ${session.currentRoundIndex + 1} of ${totalRounds}`}
+        >
+          {session.challengeIds.map((cid, rIdx) => {
+            const isCurrent = rIdx === session.currentRoundIndex;
+            const isSolved = solvedRoundsSet.has(rIdx);
+            const isPast = rIdx < session.currentRoundIndex;
+            return (
+              <div
+                key={`${cid}-${rIdx}`}
+                title={`Round ${rIdx + 1}${isSolved ? ' (Solved)' : isCurrent ? ' (Current)' : ''}`}
+                className={`h-2 flex-1 rounded-full transition-all ${
+                  isSolved
+                    ? 'bg-emerald-400'
+                    : isCurrent
+                    ? 'bg-sky-400 animate-pulse'
+                    : isPast
+                    ? 'bg-slate-600'
+                    : 'bg-slate-800'
+                }`}
+              />
+            );
+          })}
         </div>
       </div>
 

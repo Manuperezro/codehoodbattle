@@ -1,8 +1,11 @@
 import {
   Challenge,
+  ForRangeVisualisation,
+  LoopVisualisation,
   RobotDirection,
   RobotGridConfig,
   ValidationResult,
+  WhileLoopVisualisation,
 } from '../types/game';
 
 /**
@@ -48,8 +51,8 @@ export function normalisePythonLine(line: string): string {
       return part;
     }
     return part
-      .replace(/\s*(==|!=|>=|<=)\s*/g, ' $1 ')
-      .replace(/\s*([=+\-*/<>])\s*/g, ' $1 ')
+      .replace(/\s*(==|!=|>=|<=|\+=|-=)\s*/g, ' $1 ')
+      .replace(/\s*(?<![=!<>+-])([=+\-*/<>])(?!=)\s*/g, ' $1 ')
       // Fix negative numbers like (3, 0, - 1) -> (3, 0, -1)
       .replace(/([,(])\s*-\s*(\d+)/g, '$1 -$2')
       .replace(/\s*,\s*/g, ', ')
@@ -81,6 +84,7 @@ interface SimulatorOutput {
   errorType?: string;
   errorMessage?: string;
   errorPattern?: string;
+  loopVisualisation?: LoopVisualisation;
   robotPath?: Array<{
     x: number;
     y: number;
@@ -90,21 +94,27 @@ interface SimulatorOutput {
 }
 
 /**
- * Safe, deterministic Python subset simulator (No eval() or Function() used).
- * Supports Gateway Level 2 Weeks 1-7 concepts:
- * print(), input(), int(), float(), .lower(), variables, +, -, *, /,
+ * Safe, deterministic Python 3 subset simulator (No eval() or Function() used).
+ * Supports Gateway Level 2 Computer Programming concepts:
+ * print(), input(), int(), float(), str(), round(), .lower(), variables,
+ * strings, integers, floats, Booleans (True, False),
+ * arithmetic (+, -, *, /), augmented assignment (+=, -=),
  * comparisons (==, !=, >=, <=, >, <), logical (and, or),
- * if/elif/else, for ... in range(...), break, and Robot Programmer commands.
+ * if/elif/else, for ... in range(...), while ..., break,
+ * random.randint(a, b), and Robot Programmer commands.
  */
 export function simulatePythonProgram(
   code: string,
   simulatedInputs: string[] = [],
-  robotConfig?: RobotGridConfig
+  robotConfig?: RobotGridConfig,
+  simulatedRandomValues: number[] = []
 ): SimulatorOutput {
   const rawLines = code.split(/\r?\n/);
   const outputLines: string[] = [];
   const env: Record<string, SimValue> = {};
   let inputCursor = 0;
+  let randomCursor = 0;
+  let capturedLoopVis: LoopVisualisation | undefined;
 
   // Check common syntax mistakes line by line first
   for (let i = 0; i < rawLines.length; i++) {
@@ -123,7 +133,7 @@ export function simulatePythonProgram(
       };
     }
 
-    // Check capital Print / If / For
+    // Check capital Print / If / For / While
     if (/^(Print|PRINT)\s*\(/.test(trimmed)) {
       return {
         ok: false,
@@ -131,6 +141,15 @@ export function simulatePythonProgram(
         errorType: 'NameError',
         errorMessage: `Line ${i + 1}: NameError: name 'Print' is not defined. Did you mean lowercase 'print'?`,
         errorPattern: 'uppercase_print',
+      };
+    }
+    if (/^(If|For|While|Elif|Else)\b/.test(trimmed)) {
+      return {
+        ok: false,
+        outputLines,
+        errorType: 'SyntaxError',
+        errorMessage: `Line ${i + 1}: SyntaxError: Python keywords like if, for and while must be all lowercase.`,
+        errorPattern: 'uppercase_keyword',
       };
     }
 
@@ -179,8 +198,8 @@ export function simulatePythonProgram(
       };
     }
 
-    // Check block headers (if, elif, else, for) for missing colons or single =
-    if (/^(if|elif|else|for)\b/.test(trimmed)) {
+    // Check block headers (if, elif, else, for, while) for missing colons or single =
+    if (/^(if|elif|else|for|while)\b/.test(trimmed)) {
       if (!trimmed.endsWith(':')) {
         return {
           ok: false,
@@ -190,8 +209,8 @@ export function simulatePythonProgram(
           errorPattern: 'missing_colon',
         };
       }
-      if (/^(if|elif)\b/.test(trimmed)) {
-        const condPart = trimmed.replace(/^(if|elif)\s+/, '').slice(0, -1);
+      if (/^(if|elif|while)\b/.test(trimmed)) {
+        const condPart = trimmed.replace(/^(if|elif|while)\s+/, '').slice(0, -1);
         if (condPart.includes('=>') || condPart.includes('=<')) {
           return {
             ok: false,
@@ -207,7 +226,7 @@ export function simulatePythonProgram(
             ok: false,
             outputLines,
             errorType: 'SyntaxError',
-            errorMessage: `Line ${i + 1}: SyntaxError: cannot assign inside an if condition. Use '==' to compare values.`,
+            errorMessage: `Line ${i + 1}: SyntaxError: cannot assign inside a condition. Use '==' to compare values.`,
             errorPattern: 'single_equals_in_if',
           };
         }
@@ -280,11 +299,22 @@ export function simulatePythonProgram(
     });
   };
 
+  const formatSimValue = (v: SimValue): string => {
+    if (v.type === 'bool') {
+      return v.value ? 'True' : 'False';
+    }
+    if (v.type === 'float') {
+      // Round floating point representation noise like 12.000000000000002 -> 12.0
+      const num = Number(Number(v.value).toPrecision(12));
+      return Number.isInteger(num) ? `${num}.0` : String(num);
+    }
+    return String(v.value);
+  };
+
   // Helper: evaluate a single atomic value or expression
   const evalExpr = (exprRaw: string, lineNum: number): SimValue => {
     let expr = exprRaw.trim();
     if (expr.startsWith('(') && expr.endsWith(')')) {
-      // Check if outer parens wrap the whole expression
       let d = 0;
       let wrapsAll = true;
       for (let i = 0; i < expr.length - 1; i++) {
@@ -298,6 +328,17 @@ export function simulatePythonProgram(
       if (wrapsAll) expr = expr.slice(1, -1).trim();
     }
 
+    // Boolean literals True / False
+    if (expr === 'True') return { type: 'bool', value: true };
+    if (expr === 'False') return { type: 'bool', value: false };
+    if (expr === 'true' || expr === 'false') {
+      throw {
+        type: 'NameError',
+        message: `Line ${lineNum}: NameError: name '${expr}' is not defined. In Python, Booleans start with a capital letter: True or False.`,
+        pattern: 'lowercase_bool',
+      };
+    }
+
     // Handle .lower() suffix on string literal or variable
     if (expr.endsWith('.lower()')) {
       const baseExpr = expr.slice(0, -'.lower()'.length).trim();
@@ -309,6 +350,52 @@ export function simulatePythonProgram(
         };
       }
       return { type: 'str', value: String(baseVal.value).toLowerCase() };
+    }
+
+    // Handle random.randint(a, b)
+    const randMatch = expr.match(/^random\.randint\s*\((.+)\)$/);
+    if (randMatch) {
+      const args = randMatch[1].split(',').map((a) => evalExpr(a.trim(), lineNum));
+      if (args.length !== 2 || args[0].type !== 'int' || args[1].type !== 'int') {
+        throw {
+          type: 'TypeError',
+          message: `Line ${lineNum}: random.randint(a, b) requires two whole numbers (integers).`,
+        };
+      }
+      const minVal = Number(args[0].value);
+      const maxVal = Number(args[1].value);
+      if (minVal > maxVal) {
+        throw {
+          type: 'ValueError',
+          message: `Line ${lineNum}: ValueError: empty range in random.randint(${minVal}, ${maxVal}). Start must be <= stop.`,
+        };
+      }
+      const nextRand =
+        randomCursor < simulatedRandomValues.length
+          ? simulatedRandomValues[randomCursor++]
+          : Math.floor((minVal + maxVal) / 2);
+      const clampedRand = Math.max(minVal, Math.min(maxVal, nextRand));
+      return { type: 'int', value: clampedRand };
+    }
+
+    // Handle round(x, n) or round(x)
+    const roundMatch = expr.match(/^round\s*\((.+)\)$/);
+    if (roundMatch) {
+      const parts = roundMatch[1].split(',').map((p) => evalExpr(p.trim(), lineNum));
+      const numVal = Number(parts[0].value);
+      if (parts.length === 1) {
+        return { type: 'int', value: Math.round(numVal) };
+      }
+      const digits = Number(parts[1].value);
+      const factor = Math.pow(10, digits);
+      return { type: 'float', value: Math.round(numVal * factor) / factor };
+    }
+
+    // Handle str(...) conversion
+    if (/^str\s*\((.+)\)$/.test(expr)) {
+      const inner = expr.replace(/^str\s*\(/, '').slice(0, -1);
+      const val = evalExpr(inner, lineNum);
+      return { type: 'str', value: formatSimValue(val) };
     }
 
     // Handle int(...) conversion
@@ -346,9 +433,11 @@ export function simulatePythonProgram(
       return { type: 'str', value: String(nextInput) };
     }
 
-    // Check binary arithmetic outside quotes (+, -, *)
-    // Split on top-level + or - first, then *
-    const splitTopLevel = (text: string, operators: string[]): { left: string; op: string; right: string } | null => {
+    // Check binary arithmetic outside quotes (+, -, *, /)
+    const splitTopLevel = (
+      text: string,
+      operators: string[]
+    ): { left: string; op: string; right: string } | null => {
       let inQ: string | null = null;
       let pDepth = 0;
       for (let i = text.length - 1; i >= 0; i--) {
@@ -359,8 +448,12 @@ export function simulatePythonProgram(
           if (c === ')') pDepth++;
           else if (c === '(') pDepth--;
           else if (pDepth === 0 && operators.includes(c)) {
-            // Ensure unary minus at start isn't treated as binary subtraction
             if (c === '-' && i === 0) continue;
+            // Check if '-' follows another operator or '(' (unary negative number)
+            const prevNonSpace = text.slice(0, i).trim().slice(-1);
+            if (c === '-' && ['+', '-', '*', '/', '(', ','].includes(prevNonSpace)) {
+              continue;
+            }
             return {
               left: text.slice(0, i).trim(),
               op: c,
@@ -380,7 +473,10 @@ export function simulatePythonProgram(
         if (lv.type === 'str' && rv.type === 'str') {
           return { type: 'str', value: String(lv.value) + String(rv.value) };
         }
-        if ((lv.type === 'int' || lv.type === 'float') && (rv.type === 'int' || rv.type === 'float')) {
+        if (
+          (lv.type === 'int' || lv.type === 'float') &&
+          (rv.type === 'int' || rv.type === 'float')
+        ) {
           const isFloat = lv.type === 'float' || rv.type === 'float';
           return {
             type: isFloat ? 'float' : 'int',
@@ -389,11 +485,14 @@ export function simulatePythonProgram(
         }
         throw {
           type: 'TypeError',
-          message: `Line ${lineNum}: TypeError: cannot add ${lv.type} and ${rv.type}. Convert text numbers with int() or remove quotes.`,
+          message: `Line ${lineNum}: TypeError: cannot add ${lv.type} and ${rv.type}. Remember: input() returns a string — convert numbers with int() or float(), or remove quotation marks.`,
           pattern: 'still_quoted',
         };
       } else {
-        if ((lv.type === 'int' || lv.type === 'float') && (rv.type === 'int' || rv.type === 'float')) {
+        if (
+          (lv.type === 'int' || lv.type === 'float') &&
+          (rv.type === 'int' || rv.type === 'float')
+        ) {
           const isFloat = lv.type === 'float' || rv.type === 'float';
           return {
             type: isFloat ? 'float' : 'int',
@@ -403,6 +502,7 @@ export function simulatePythonProgram(
         throw {
           type: 'TypeError',
           message: `Line ${lineNum}: TypeError: unsupported operand types for -: '${lv.type}' and '${rv.type}'.`,
+          pattern: 'missing_int',
         };
       }
     }
@@ -411,7 +511,10 @@ export function simulatePythonProgram(
     if (mulDiv && mulDiv.left && mulDiv.right) {
       const lv = evalExpr(mulDiv.left, lineNum);
       const rv = evalExpr(mulDiv.right, lineNum);
-      if ((lv.type === 'int' || lv.type === 'float') && (rv.type === 'int' || rv.type === 'float')) {
+      if (
+        (lv.type === 'int' || lv.type === 'float') &&
+        (rv.type === 'int' || rv.type === 'float')
+      ) {
         if (mulDiv.op === '*') {
           const isFloat = lv.type === 'float' || rv.type === 'float';
           return {
@@ -419,6 +522,12 @@ export function simulatePythonProgram(
             value: Number(lv.value) * Number(rv.value),
           };
         } else {
+          if (Number(rv.value) === 0) {
+            throw {
+              type: 'ZeroDivisionError',
+              message: `Line ${lineNum}: ZeroDivisionError: division by zero.`,
+            };
+          }
           return {
             type: 'float',
             value: Number(lv.value) / Number(rv.value),
@@ -427,7 +536,8 @@ export function simulatePythonProgram(
       }
       throw {
         type: 'TypeError',
-        message: `Line ${lineNum}: TypeError: cannot multiply/divide '${lv.type}' and '${rv.type}'.`,
+        message: `Line ${lineNum}: TypeError: cannot multiply/divide '${lv.type}' and '${rv.type}'. Did you forget int() or float() around input()?`,
+        pattern: 'missing_int',
       };
     }
 
@@ -478,17 +588,20 @@ export function simulatePythonProgram(
 
   const evalCondition = (condRaw: string, lineNum: number): boolean => {
     const cond = condRaw.trim();
-    if (cond.includes(' and ')) {
+    if (/\band\b/.test(cond)) {
       const parts = cond.split(/\band\b/);
       return parts.every((p) => evalCondition(p, lineNum));
     }
-    if (cond.includes(' or ')) {
+    if (/\bor\b/.test(cond)) {
       const parts = cond.split(/\bor\b/);
       return parts.some((p) => evalCondition(p, lineNum));
     }
 
     const match = cond.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
     if (!match) {
+      // Allow direct Boolean variable or literal condition like `if is_ready:` or `while active:`
+      const val = evalExpr(cond, lineNum);
+      if (val.type === 'bool') return Boolean(val.value);
       throw {
         type: 'SyntaxError',
         message: `Line ${lineNum}: SyntaxError: invalid condition '${cond}'.`,
@@ -499,8 +612,24 @@ export function simulatePythonProgram(
     const lv = evalExpr(leftRaw, lineNum);
     const rv = evalExpr(rightRaw, lineNum);
 
-    if (op === '==') return lv.type === rv.type && lv.value === rv.value;
-    if (op === '!=') return lv.type !== rv.type || lv.value !== rv.value;
+    if (op === '==') {
+      if (
+        (lv.type === 'int' || lv.type === 'float') &&
+        (rv.type === 'int' || rv.type === 'float')
+      ) {
+        return Number(lv.value) === Number(rv.value);
+      }
+      return lv.type === rv.type && lv.value === rv.value;
+    }
+    if (op === '!=') {
+      if (
+        (lv.type === 'int' || lv.type === 'float') &&
+        (rv.type === 'int' || rv.type === 'float')
+      ) {
+        return Number(lv.value) !== Number(rv.value);
+      }
+      return lv.type !== rv.type || lv.value !== rv.value;
+    }
 
     if (
       (lv.type === 'int' || lv.type === 'float') &&
@@ -516,16 +645,9 @@ export function simulatePythonProgram(
 
     throw {
       type: 'TypeError',
-      message: `Line ${lineNum}: TypeError: '${op}' not supported between '${lv.type}' and '${rv.type}'. Did you forget int() around input()?`,
+      message: `Line ${lineNum}: TypeError: '${op}' not supported between '${lv.type}' and '${rv.type}'. Remember: input() returns a string — convert numbers with int() or float()!`,
       pattern: 'missing_int',
     };
-  };
-
-  const formatSimValue = (v: SimValue): string => {
-    if (v.type === 'float') {
-      return Number.isInteger(v.value) ? `${v.value}.0` : String(v.value);
-    }
-    return String(v.value);
   };
 
   // Parse non-empty lines with indentation
@@ -558,12 +680,18 @@ export function simulatePythonProgram(
       if (current.indent > expectedIndent) {
         throw {
           type: 'IndentationError',
-          message: `Line ${current.lineNumber}: IndentationError: unexpected indent.`,
+          message: `Line ${current.lineNumber}: IndentationError: unexpected indent. Make sure lines at the same level have matching indentation (4 spaces inside blocks).`,
           pattern: 'missing_indent',
         };
       }
 
       const { text, lineNumber } = current;
+
+      // import random
+      if (text === 'import random') {
+        idx++;
+        continue;
+      }
 
       // break statement
       if (text === 'break') {
@@ -638,7 +766,6 @@ export function simulatePythonProgram(
         let branchTaken = false;
         let didBreakInBranch = false;
 
-        // Helper to skip or run an indented child block
         const processChildBlock = (headerIdx: number, shouldExecute: boolean): number => {
           const bodyStart = headerIdx + 1;
           if (
@@ -782,22 +909,199 @@ export function simulatePythonProgram(
         }
 
         let iterations = 0;
-        const maxIterations = 100;
+        const maxIterations = 60;
+        const valuesGenerated: number[] = [];
+        const visIterations: ForRangeVisualisation['iterations'] = [];
+
+        let val = start;
         for (
-          let val = start;
+          ;
           step > 0 ? val < stop : val > stop;
           val += step
         ) {
           if (++iterations > maxIterations) break;
+          valuesGenerated.push(val);
+          const beforeOutLen = outputLines.length;
           env[loopVar] = { type: 'int', value: val };
           const res = executeBlock(bodyStart, childIndent);
+          const printedThisStep = outputLines.slice(beforeOutLen).join(', ');
+          visIterations.push({
+            iterationNumber: iterations,
+            variableValue: val,
+            printedOutput: printedThisStep || undefined,
+          });
           if (res.didBreak) {
             break;
           }
         }
 
+        if (!capturedLoopVis) {
+          capturedLoopVis = {
+            kind: 'for_range',
+            loopVariable: loopVar,
+            start,
+            stop,
+            step,
+            valuesGenerated,
+            excludedValue: val,
+            iterations: visIterations,
+            summaryText: `Start = ${start} • Stop = ${stop} (excluded) • Step = ${step > 0 ? `+${step}` : step}. At ${ loopVar } = ${val}, ${val} reaches/passes the excluded stop value (${stop}), so the loop stops!`,
+          };
+        }
+
         idx = afterLoopIdx;
         continue;
+      }
+
+      // while <condition>:
+      if (text.startsWith('while ')) {
+        const condText = text.slice(6, -1).trim();
+        const bodyStart = idx + 1;
+        if (
+          bodyStart >= parsedLines.length ||
+          parsedLines[bodyStart].indent <= expectedIndent
+        ) {
+          throw {
+            type: 'IndentationError',
+            message: `Line ${
+              bodyStart < parsedLines.length
+                ? parsedLines[bodyStart].lineNumber
+                : lineNumber
+            }: IndentationError: expected an indented block (4 spaces) inside the while loop.`,
+            pattern: 'missing_indent',
+          };
+        }
+
+        const childIndent = parsedLines[bodyStart].indent;
+        let afterLoopIdx = bodyStart;
+        while (
+          afterLoopIdx < parsedLines.length &&
+          parsedLines[afterLoopIdx].indent >= childIndent
+        ) {
+          afterLoopIdx++;
+        }
+
+        // Identify tracked loop variable from condition (first identifier in condition)
+        const varMatch = condText.match(/\b([a-zA-Z_][a-zA-Z0-9_]*)\b/);
+        const trackedVar =
+          varMatch && !['True', 'False', 'and', 'or'].includes(varMatch[1])
+            ? varMatch[1]
+            : Object.keys(env)[0] || 'counter';
+
+        const bodyLinesText = parsedLines
+          .slice(bodyStart, afterLoopIdx)
+          .map((l) => l.text)
+          .join('; ');
+
+        const visSteps: WhileLoopVisualisation['steps'] = [];
+        let iterations = 0;
+        const maxWhileIterations = 35;
+
+        while (true) {
+          const currentValStr =
+            trackedVar in env ? formatSimValue(env[trackedVar]) : '(unset)';
+          const condResult = evalCondition(condText, lineNumber);
+
+          if (!condResult) {
+            if (visSteps.length < 10) {
+              visSteps.push({
+                stepNumber: iterations + 1,
+                currentValue: `${trackedVar} = ${currentValStr}`,
+                conditionChecked: condText,
+                conditionResult: false,
+                codeExecuted: 'Loop ends (condition is False)',
+                updatedValue: `${trackedVar} remains ${currentValStr}`,
+              });
+            }
+            break;
+          }
+
+          iterations++;
+          if (iterations > maxWhileIterations) {
+            capturedLoopVis = {
+              kind: 'while_loop',
+              variableName: trackedVar,
+              conditionText: condText,
+              isInfiniteLoop: true,
+              steps: visSteps.slice(0, 6),
+              summaryText: `Infinite Loop Stopped! '${condText}' stayed True for over ${maxWhileIterations} iterations because '${trackedVar}' did not move towards stopping the loop.`,
+            };
+            throw {
+              type: 'InfiniteLoopError',
+              message: `Line ${lineNumber}: Infinite Loop Detected! Your while loop ran over ${maxWhileIterations} times without stopping. Make sure your counter variable (${trackedVar}) is updated inside the while loop!`,
+              pattern: 'infinite_loop',
+            };
+          }
+
+          const beforeOutLen = outputLines.length;
+          const res = executeBlock(bodyStart, childIndent);
+          const printedThisStep = outputLines.slice(beforeOutLen).join(', ');
+          const updatedValStr =
+            trackedVar in env ? formatSimValue(env[trackedVar]) : '(unset)';
+
+          if (visSteps.length < 8) {
+            visSteps.push({
+              stepNumber: iterations,
+              currentValue: `${trackedVar} = ${currentValStr}`,
+              conditionChecked: condText,
+              conditionResult: true,
+              codeExecuted: printedThisStep
+                ? `Printed: ${printedThisStep}`
+                : bodyLinesText,
+              updatedValue: `${trackedVar} = ${updatedValStr}`,
+              didBreak: res.didBreak,
+            });
+          }
+
+          if (res.didBreak) {
+            break;
+          }
+        }
+
+        if (!capturedLoopVis) {
+          capturedLoopVis = {
+            kind: 'while_loop',
+            variableName: trackedVar,
+            conditionText: condText,
+            isInfiniteLoop: false,
+            steps: visSteps,
+            summaryText: `The while loop checked '${condText}' before each iteration, updated '${trackedVar}', and stopped cleanly once the condition became False (or hit break).`,
+          };
+        }
+
+        idx = afterLoopIdx;
+        continue;
+      }
+
+      // Augmented assignment: var += expr or var -= expr
+      const augMatch = text.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*(\+=|-=)\s*(.+)$/);
+      if (augMatch) {
+        const [, varName, op, rhs] = augMatch;
+        if (!(varName in env)) {
+          throw {
+            type: 'NameError',
+            message: `Line ${lineNumber}: NameError: name '${varName}' is not defined before '${op}'.`,
+          };
+        }
+        const currentVal = env[varName];
+        const deltaVal = evalExpr(rhs, lineNumber);
+        if (
+          (currentVal.type === 'int' || currentVal.type === 'float') &&
+          (deltaVal.type === 'int' || deltaVal.type === 'float')
+        ) {
+          const isFloat = currentVal.type === 'float' || deltaVal.type === 'float';
+          const nextNum =
+            op === '+='
+              ? Number(currentVal.value) + Number(deltaVal.value)
+              : Number(currentVal.value) - Number(deltaVal.value);
+          env[varName] = { type: isFloat ? 'float' : 'int', value: nextNum };
+          idx++;
+          continue;
+        }
+        throw {
+          type: 'TypeError',
+          message: `Line ${lineNumber}: TypeError: cannot use '${op}' with ${currentVal.type} and ${deltaVal.type}.`,
+        };
       }
 
       // Variable assignment: var = expr
@@ -861,6 +1165,7 @@ export function simulatePythonProgram(
     return {
       ok: true,
       outputLines,
+      loopVisualisation: capturedLoopVis,
       robotPath: robotState?.path,
     };
   } catch (err: unknown) {
@@ -871,6 +1176,7 @@ export function simulatePythonProgram(
       errorType: simErr.type || 'RuntimeError',
       errorMessage: simErr.message || 'An error occurred while running your code.',
       errorPattern: simErr.pattern,
+      loopVisualisation: capturedLoopVis,
       robotPath: robotState?.path,
     };
   }
@@ -878,18 +1184,19 @@ export function simulatePythonProgram(
 
 /**
  * Validates a student submission against a Challenge's requirements:
- * 1. Handles Predict the Output directly
- * 2. Checks non-empty code and required concepts/tokens (prevents deleting code to hardcode output)
- * 3. Runs deterministic Python simulator and test cases
- * 4. Returns clear, supportive British English feedback
+ * 1. Handles Predict the Output (TYPE A) & Spot the Bug (TYPE F) directly
+ * 2. Checks non-empty code and required concepts/tokens
+ * 3. Runs deterministic Python simulator and generates loop visualisations
+ * 4. Returns clear, supportive British English feedback and educational explanation
  */
 export function validateChallengeSubmission(
   challenge: Challenge,
   submittedCodeOrPrediction: string
 ): ValidationResult {
   const trimmedSubmission = submittedCodeOrPrediction.trim();
+  const defaultExplanation = challenge.explanation || challenge.successFeedback;
 
-  // Engine D: Predict the Output
+  // Engine: Predict the Output (TYPE A)
   if (challenge.engineType === 'predict_output') {
     const cleanPred = trimmedSubmission
       .split(/\r?\n/)
@@ -902,6 +1209,15 @@ export function validateChallengeSubmission(
       .map((l) => l.trim())
       .join('\n');
 
+    // Run simulator on initialLines so loopVisualisation is available after answering
+    const traceSim = simulatePythonProgram(
+      challenge.initialLines.join('\n'),
+      challenge.simulatedInputs || [],
+      undefined,
+      challenge.simulatedRandomValues || []
+    );
+    const loopVis = challenge.loopVisualisation || traceSim.loopVisualisation;
+
     if (cleanPred === expectedClean) {
       return {
         isValid: true,
@@ -910,12 +1226,13 @@ export function validateChallengeSubmission(
         outputValid: true,
         terminalOutput: challenge.expectedOutput,
         feedbackMessage: challenge.successFeedback,
+        educationalExplanation: defaultExplanation,
         passedTestCases: challenge.testCases.length,
         totalTestCases: challenge.testCases.length,
+        loopVisualisation: loopVis,
       };
     }
 
-    // Check specific error rules for Predict Output
     if (cleanPred.includes('"') || cleanPred.includes("'")) {
       const quoteRule = challenge.errorFeedbackRules.find(
         (r) => r.pattern === 'included_quotes'
@@ -928,9 +1245,11 @@ export function validateChallengeSubmission(
           outputValid: false,
           terminalOutput: cleanPred,
           feedbackMessage: quoteRule.message,
+          educationalExplanation: defaultExplanation,
           matchedErrorRule: quoteRule.pattern,
           passedTestCases: 0,
           totalTestCases: challenge.testCases.length,
+          loopVisualisation: loopVis,
         };
       }
     }
@@ -945,18 +1264,120 @@ export function validateChallengeSubmission(
       feedbackMessage:
         firstRule?.message ||
         'Not quite! Trace each line from top to bottom and check what print() displays.',
+      educationalExplanation: defaultExplanation,
       matchedErrorRule: firstRule?.pattern,
       passedTestCases: 0,
       totalTestCases: challenge.testCases.length,
+      loopVisualisation: loopVis,
     };
   }
 
-  // All code-based engines (Bug Hunter, Code Builder, Missing Code, Robot Programmer, Final Boss)
+  // Engine: Spot the Bug (TYPE F) — supports interactive SPOT_BUG selection OR fixed Python code
+  if (
+    challenge.engineType === 'spot_the_bug' &&
+    challenge.spotBugConfig &&
+    trimmedSubmission.startsWith('SPOT_BUG:')
+  ) {
+    const match = trimmedSubmission.match(/^SPOT_BUG:line=(-?\d+):option=(.*)$/);
+    const lineIdx = match ? parseInt(match[1], 10) : -1;
+    const optionId = match ? match[2] : '';
+
+    const config = challenge.spotBugConfig;
+    const lineOk = config.buggyLineIndices.includes(lineIdx);
+    const chosenOption = config.options.find((o) => o.id === optionId);
+
+    // Build loop visualisation from canonical solution or challenge override
+    const traceSim = simulatePythonProgram(
+      challenge.correctSolution,
+      challenge.simulatedInputs || [],
+      undefined,
+      challenge.simulatedRandomValues || []
+    );
+    const loopVis = challenge.loopVisualisation || traceSim.loopVisualisation;
+
+    if (lineIdx < 0) {
+      return {
+        isValid: false,
+        syntaxValid: false,
+        conceptValid: false,
+        outputValid: false,
+        terminalOutput: 'Step 1: Click the line of code that has the bug.',
+        feedbackMessage: 'Click on the line of code where the bug happens first!',
+        educationalExplanation: defaultExplanation,
+        passedTestCases: 0,
+        totalTestCases: challenge.testCases.length,
+      };
+    }
+
+    if (!chosenOption) {
+      return {
+        isValid: false,
+        syntaxValid: false,
+        conceptValid: false,
+        outputValid: false,
+        terminalOutput: `Selected Line ${lineIdx + 1}. Now choose why the bug happens.`,
+        feedbackMessage: 'Now select the explanation for why that line causes a bug!',
+        educationalExplanation: defaultExplanation,
+        passedTestCases: 0,
+        totalTestCases: challenge.testCases.length,
+      };
+    }
+
+    if (!lineOk) {
+      const targetLinesHuman = config.buggyLineIndices.map((i) => i + 1).join(' or ');
+      return {
+        isValid: false,
+        syntaxValid: false,
+        conceptValid: false,
+        outputValid: false,
+        terminalOutput: `Inspected Line ${lineIdx + 1}: "${challenge.initialLines[lineIdx] || ''}"`,
+        feedbackMessage: `Line ${lineIdx + 1} is not where the problem is. Look closely at Line ${targetLinesHuman}!`,
+        educationalExplanation: defaultExplanation,
+        matchedErrorRule: 'wrong_line',
+        passedTestCases: 0,
+        totalTestCases: challenge.testCases.length,
+        loopVisualisation: loopVis,
+      };
+    }
+
+    if (!chosenOption.isCorrect) {
+      return {
+        isValid: false,
+        syntaxValid: true,
+        conceptValid: false,
+        outputValid: false,
+        terminalOutput: `Line ${lineIdx + 1} spotted! Checking explanation...`,
+        feedbackMessage: chosenOption.feedback,
+        educationalExplanation: defaultExplanation,
+        matchedErrorRule: 'wrong_explanation',
+        passedTestCases: 0,
+        totalTestCases: challenge.testCases.length,
+        loopVisualisation: loopVis,
+      };
+    }
+
+    return {
+      isValid: true,
+      syntaxValid: true,
+      conceptValid: true,
+      outputValid: true,
+      terminalOutput: `Bug spotted on Line ${lineIdx + 1}!\nExpected Output when fixed:\n${challenge.expectedOutput}`,
+      feedbackMessage: `${chosenOption.feedback} ${challenge.successFeedback}`,
+      educationalExplanation: defaultExplanation,
+      passedTestCases: challenge.testCases.length,
+      totalTestCases: challenge.testCases.length,
+      loopVisualisation: loopVis,
+    };
+  }
+
+  // All code-based engines (Bug Hunter, Fix Indentation, Code Builder, Missing Code, Build Code, Robot Programmer, Final Boss, or code submission on Spot the Bug)
   const simResult = simulatePythonProgram(
     submittedCodeOrPrediction,
     challenge.simulatedInputs || [],
-    challenge.robotConfig
+    challenge.robotConfig,
+    challenge.simulatedRandomValues || []
   );
+  const loopVis = challenge.loopVisualisation || simResult.loopVisualisation;
 
   // Check if simulation had syntax or runtime errors
   if (!simResult.ok) {
@@ -976,9 +1397,11 @@ export function validateChallengeSubmission(
         matchedRule?.message ||
         simResult.errorMessage ||
         'Almost! Check your syntax and try again.',
+      educationalExplanation: defaultExplanation,
       matchedErrorRule: matchedRule?.pattern || simResult.errorPattern,
       passedTestCases: 0,
       totalTestCases: challenge.testCases.length,
+      loopVisualisation: loopVis,
       robotPath: simResult.robotPath,
     };
   }
@@ -986,12 +1409,18 @@ export function validateChallengeSubmission(
   // Check required tokens/concepts so students cannot just delete the program and print the answer
   const normalisedSubmitted = normalisePythonProgram(submittedCodeOrPrediction);
   const missingTokens = challenge.requiredTokens.filter(
-    (token) => !normalisedSubmitted.includes(token) && !submittedCodeOrPrediction.includes(token)
+    (token) =>
+      !normalisedSubmitted.includes(token) &&
+      !submittedCodeOrPrediction.includes(token)
   );
 
   const actualOutput = simResult.outputLines.join('\n').trim();
   const expectedOutput = challenge.expectedOutput.trim();
-  const outputMatches = actualOutput === expectedOutput;
+  const outputMatches =
+    actualOutput === expectedOutput ||
+    Boolean(
+      challenge.acceptedOutputs?.some((ao) => ao.trim() === actualOutput)
+    );
 
   // Also check if normalised code matches any accepted equivalent directly
   const canonicalNorm = normalisePythonProgram(challenge.correctSolution);
@@ -1002,9 +1431,10 @@ export function validateChallengeSubmission(
   const matchesEquivalentDirectly = eqNorms.includes(normalisedSubmitted);
 
   if (missingTokens.length > 0 && !matchesEquivalentDirectly) {
-    // Check if there is a specific error rule for the missing token
-    const intRule = challenge.errorFeedbackRules.find((r) => r.pattern === 'missing_int');
-    if (missingTokens.includes('int') && intRule) {
+    const intRule = challenge.errorFeedbackRules.find(
+      (r) => r.pattern === 'missing_int'
+    );
+    if ((missingTokens.includes('int') || missingTokens.includes('float')) && intRule) {
       return {
         isValid: false,
         syntaxValid: true,
@@ -1012,9 +1442,11 @@ export function validateChallengeSubmission(
         outputValid: outputMatches,
         terminalOutput: actualOutput,
         feedbackMessage: intRule.message,
+        educationalExplanation: defaultExplanation,
         matchedErrorRule: intRule.pattern,
         passedTestCases: 0,
         totalTestCases: challenge.testCases.length,
+        loopVisualisation: loopVis,
         robotPath: simResult.robotPath,
       };
     }
@@ -1028,10 +1460,12 @@ export function validateChallengeSubmission(
       terminalOutput: actualOutput,
       feedbackMessage:
         firstRule?.message ||
-        `Your code ran, but make sure you keep and use: ${missingTokens.join(', ')}`,
+        `Your code ran, but make sure you include: ${missingTokens.join(', ')}`,
+      educationalExplanation: defaultExplanation,
       matchedErrorRule: firstRule?.pattern || 'missing_concept',
       passedTestCases: 0,
       totalTestCases: challenge.testCases.length,
+      loopVisualisation: loopVis,
       robotPath: simResult.robotPath,
     };
   }
@@ -1047,9 +1481,11 @@ export function validateChallengeSubmission(
       feedbackMessage:
         firstRule?.message ||
         `Your code ran without errors, but printed "${actualOutput || 'nothing'}" instead of "${expectedOutput}".`,
+      educationalExplanation: defaultExplanation,
       matchedErrorRule: firstRule?.pattern || 'wrong_output',
       passedTestCases: 0,
       totalTestCases: challenge.testCases.length,
+      loopVisualisation: loopVis,
       robotPath: simResult.robotPath,
     };
   }
@@ -1061,8 +1497,10 @@ export function validateChallengeSubmission(
     outputValid: true,
     terminalOutput: actualOutput,
     feedbackMessage: challenge.successFeedback,
+    educationalExplanation: defaultExplanation,
     passedTestCases: challenge.testCases.length,
     totalTestCases: challenge.testCases.length,
+    loopVisualisation: loopVis,
     robotPath: simResult.robotPath,
   };
 }

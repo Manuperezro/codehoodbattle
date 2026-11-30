@@ -23,6 +23,8 @@ import {
   Terminal,
   Lightbulb,
   Sparkles,
+  Filter,
+  BookOpen,
 } from 'lucide-react';
 import { CHALLENGES, CHALLENGE_PACKS } from '../data/challenges';
 import {
@@ -39,14 +41,30 @@ import {
   updateDemoSessionStatus,
 } from '../services/championshipService';
 import {
+  DifficultyTier,
   GameSession,
+  getDifficultyTier,
   RoundSubmission,
   SessionPlayer,
   TopicTag,
 } from '../types/game';
+import { simulatePythonProgram } from '../utils/pythonValidator';
 import { LiveLeaderboard } from './LiveLeaderboard';
 import { HighlightedPythonLine } from './SyntaxHighlighter';
+import { LoopVisualiser } from './LoopVisualiser';
 import { sound } from '../utils/sound';
+
+const ALL_TOPICS: TopicTag[] = [
+  'Output & Syntax',
+  'Variables & Data Types',
+  'Input & Type Conversion',
+  'Arithmetic & Comparisons',
+  'Conditionals (if/elif/else)',
+  'For Loops & range()',
+  'While Loops & Counters',
+  'Calculators & Currency',
+  'Combined Problem Solving',
+];
 
 function formatTimer(seconds: number): string {
   const mins = Math.floor(Math.max(0, seconds) / 60);
@@ -68,11 +86,22 @@ export const TeacherDashboard: React.FC = () => {
   );
 
   // Championship configuration state
-  const [newTitle, setNewTitle] = useState<string>('Level 2 Python Arena Cup');
-  const [selectedPackId, setSelectedPackId] = useState<string>(
-    CHALLENGE_PACKS[3].id
+  const [newTitle, setNewTitle] = useState<string>(
+    'Level 2 Python Battle 2.0 Cup'
   );
-  const [challengeCount, setChallengeCount] = useState<number>(8);
+  const [selectionMode, setSelectionMode] = useState<'pack' | 'topics'>('pack');
+  const [selectedPackId, setSelectedPackId] = useState<string>(
+    CHALLENGE_PACKS[0].id
+  );
+  const [selectedTopics, setSelectedTopics] = useState<TopicTag[]>([
+    ...ALL_TOPICS,
+  ]);
+  const [selectedDifficulties, setSelectedDifficulties] = useState<
+    DifficultyTier[]
+  >(['EASY', 'MEDIUM', 'CHALLENGE']);
+  const [challengeCount, setChallengeCount] = useState<number>(
+    CHALLENGE_PACKS[0].challengeIds.length
+  );
 
   // Active session state
   const [session, setSession] = useState<GameSession | null>(null);
@@ -86,11 +115,27 @@ export const TeacherDashboard: React.FC = () => {
 
   // Round Timer & Countdown state
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [countdownTarget, setCountdownTarget] = useState<number | null>(90); // default 90s per round, or null for count-up only
+  const [countdownTarget, setCountdownTarget] = useState<number | null>(90);
   const [autoPauseOnZero, setAutoPauseOnZero] = useState<boolean>(false);
 
   const selectedPack =
     CHALLENGE_PACKS.find((p) => p.id === selectedPackId) || CHALLENGE_PACKS[0];
+
+  // Dynamically filtered challenges when teacher uses Topic Selection mode
+  const customFilteredIds = React.useMemo(() => {
+    return CHALLENGES.filter(
+      (c) =>
+        selectedTopics.includes(c.topicTag) &&
+        selectedDifficulties.includes(getDifficultyTier(c.difficulty))
+    ).map((c) => c.id);
+  }, [selectedTopics, selectedDifficulties]);
+
+  const candidateIds =
+    selectionMode === 'topics'
+      ? customFilteredIds.length > 0
+        ? customFilteredIds
+        : selectedPack.challengeIds
+      : selectedPack.challengeIds;
 
   // Reset answer reveal and elapsed timer when round changes
   useEffect(() => {
@@ -115,7 +160,30 @@ export const TeacherDashboard: React.FC = () => {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [session?.status, session?.currentRoundIndex, countdownTarget, autoPauseOnZero]);
+  }, [
+    session?.status,
+    session?.currentRoundIndex,
+    countdownTarget,
+    autoPauseOnZero,
+  ]);
+
+  const toggleTopic = (topic: TopicTag) => {
+    setSelectedTopics((prev) => {
+      const next = prev.includes(topic)
+        ? prev.filter((t) => t !== topic)
+        : [...prev, topic];
+      return next.length > 0 ? next : [topic];
+    });
+  };
+
+  const toggleDifficulty = (tier: DifficultyTier) => {
+    setSelectedDifficulties((prev) => {
+      const next = prev.includes(tier)
+        ? prev.filter((d) => d !== tier)
+        : [...prev, tier];
+      return next.length > 0 ? next : [tier];
+    });
+  };
 
   const loadCloudSessionDetails = async (
     sessionId: string,
@@ -169,7 +237,6 @@ export const TeacherDashboard: React.FC = () => {
       .order('created_at', { ascending: false });
 
     const mappedScores: RoundSubmission[] = (scoreRows || []).map((s) => {
-      // Find matching attempt to get submitted_code, hints_used, time_taken_seconds
       const matchingAttempt = (attemptRows || []).find(
         (a) =>
           a.player_id === s.player_id &&
@@ -359,20 +426,22 @@ export const TeacherDashboard: React.FC = () => {
     e.preventDefault();
     sound.playClick();
 
+    const finalIds = candidateIds.slice(
+      0,
+      Math.max(1, Math.min(challengeCount, candidateIds.length))
+    );
+
     if (isSupabaseConfigured && supabase && verifiedTeacherId) {
       const pin = generateSixDigitPin();
-      const ids = selectedPack.challengeIds.slice(
-        0,
-        Math.min(challengeCount, selectedPack.challengeIds.length)
-      );
       const { data, error } = await supabase
         .from('game_sessions')
         .insert({
           pin,
           title: newTitle.trim() || 'Classroom Python Championship',
           teacher_id: verifiedTeacherId,
-          pack_id: selectedPack.id,
-          challenge_ids: ids,
+          pack_id:
+            selectionMode === 'topics' ? 'custom-topics' : selectedPack.id,
+          challenge_ids: finalIds,
           current_round_index: 0,
           status: 'lobby',
         })
@@ -401,7 +470,8 @@ export const TeacherDashboard: React.FC = () => {
     const created = createNewDemoSession({
       title: newTitle,
       packId: selectedPackId,
-      challengeCount,
+      challengeCount: finalIds.length,
+      customChallengeIds: finalIds,
     });
     setSession(created.session);
     setPlayers(created.players);
@@ -479,6 +549,7 @@ export const TeacherDashboard: React.FC = () => {
       title: newTitle,
       packId: selectedPackId,
       challengeCount,
+      customChallengeIds: candidateIds,
     });
     setSession(reset.session);
     setPlayers(reset.players);
@@ -581,6 +652,59 @@ on conflict (id) do nothing;`}
     (s) => s.roundIndex === currentRoundIdx
   );
 
+  // Compute loop visualisation for current challenge when teacher clicks "Show Correct Answer & Hints"
+  const currentChallengeLoopVis = React.useMemo(() => {
+    if (!currentChallenge) return undefined;
+    if (currentChallenge.loopVisualisation) {
+      return currentChallenge.loopVisualisation;
+    }
+    const codeToTrace =
+      currentChallenge.engineType === 'predict_output'
+        ? currentChallenge.initialLines.join('\n')
+        : currentChallenge.correctSolution;
+    const sim = simulatePythonProgram(
+      codeToTrace,
+      currentChallenge.simulatedInputs || [],
+      undefined,
+      currentChallenge.simulatedRandomValues || []
+    );
+    return sim.loopVisualisation;
+  }, [currentChallenge]);
+
+  // Compute class topic-by-topic performance across the active session
+  const sessionTopicBreakdown = React.useMemo(() => {
+    if (!session) return [];
+    const topicMap = new Map<
+      TopicTag,
+      {
+        topic: TopicTag;
+        roundCount: number;
+        totalPossibleSolves: number;
+        actualSolves: number;
+      }
+    >();
+
+    session.challengeIds.forEach((cid, rIdx) => {
+      const ch = CHALLENGES.find((c) => c.id === cid);
+      if (!ch) return;
+      const existing = topicMap.get(ch.topicTag) || {
+        topic: ch.topicTag,
+        roundCount: 0,
+        totalPossibleSolves: 0,
+        actualSolves: 0,
+      };
+      existing.roundCount += 1;
+      existing.totalPossibleSolves += Math.max(1, players.length);
+      const roundSolves = submissions.filter(
+        (s) => s.roundIndex === rIdx && s.isCorrect
+      ).length;
+      existing.actualSolves += roundSolves;
+      topicMap.set(ch.topicTag, existing);
+    });
+
+    return Array.from(topicMap.values());
+  }, [session, players.length, submissions]);
+
   const remainingCountdown =
     countdownTarget !== null
       ? Math.max(0, countdownTarget - elapsedSeconds)
@@ -597,8 +721,8 @@ on conflict (id) do nothing;`}
     lobby: 'Waiting Lobby ("Waiting for your teacher to start...")',
     active: `Coding Round ${currentRoundIdx + 1}: #${currentChallenge.number} ${currentChallenge.title}`,
     paused: 'Paused Screen ("Game Paused by Teacher — Eyes to the front!")',
-    leaderboard: `Round ${currentRoundIdx + 1} Live Leaderboard`,
-    completed: 'Final Championship Podium (Top 3 Winners)',
+    leaderboard: `Round ${currentRoundIdx + 1} Live Leaderboard & Round Summary`,
+    completed: 'Final Championship Podium & Topic Breakdown',
   };
 
   return (
@@ -627,7 +751,7 @@ on conflict (id) do nothing;`}
           </div>
           <div>
             <div className="text-xs font-mono uppercase text-sky-400 font-bold">
-              Classroom Projector &amp; Instructor Control Centre
+              Classroom Projector &amp; Instructor Control Centre • Python Battle 2.0
             </div>
             <h1 className="text-2xl font-display font-bold text-white">
               Teacher Championship Dashboard
@@ -657,7 +781,7 @@ on conflict (id) do nothing;`}
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
             }`}
           >
-            <BarChart3 className="w-4 h-4" /> Class Analytics &amp; Results
+            <BarChart3 className="w-4 h-4" /> Class Analytics &amp; Topic Breakdown
           </button>
 
           {isSupabaseConfigured && (
@@ -677,12 +801,12 @@ on conflict (id) do nothing;`}
 
       {activeTab === 'control' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Create / Configure Championship & Round Selector */}
+          {/* Left Column: Create / Configure Battle, Topic Filter & Round Selector */}
           <div className="lg:col-span-4 space-y-5">
             <div className="rounded-2xl border-2 border-arena-border bg-arena-card/90 p-5 space-y-4">
               <h2 className="text-lg font-display font-bold text-white flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-teal-400" />
-                Create New Championship
+                Create New Python Battle
               </h2>
 
               <form onSubmit={handleCreateChampionship} className="space-y-3.5">
@@ -691,7 +815,7 @@ on conflict (id) do nothing;`}
                     htmlFor="session-title"
                     className="block text-xs font-mono uppercase text-slate-300 mb-1"
                   >
-                    Session Title
+                    Battle Title
                   </label>
                   <input
                     id="session-title"
@@ -702,52 +826,167 @@ on conflict (id) do nothing;`}
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="pack-select"
-                    className="block text-xs font-mono uppercase text-slate-300 mb-1"
-                  >
-                    Challenge Pack
-                  </label>
-                  <select
-                    id="pack-select"
-                    value={selectedPackId}
-                    onChange={(e) => {
-                      const pack = CHALLENGE_PACKS.find(
-                        (p) => p.id === e.target.value
-                      );
-                      setSelectedPackId(e.target.value);
-                      if (pack) setChallengeCount(pack.challengeIds.length);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-400"
-                  >
-                    {CHALLENGE_PACKS.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {selectedPack.description}
-                  </p>
+                {/* Mode Toggle: Battle Preset Packs vs Custom Topic Selection */}
+                <div className="space-y-2">
+                  <div className="text-xs font-mono uppercase text-slate-300">
+                    Question Selection Mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectionMode('pack')}
+                      className={`py-2 px-3 rounded-xl font-semibold text-xs border transition ${
+                        selectionMode === 'pack'
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
+                      }`}
+                    >
+                      Battle Mode Packs
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectionMode('topics');
+                        setChallengeCount(Math.min(12, customFilteredIds.length));
+                      }}
+                      className={`py-2 px-3 rounded-xl font-semibold text-xs border transition flex items-center justify-center gap-1 ${
+                        selectionMode === 'topics'
+                          ? 'bg-teal-500/20 border-teal-400 text-teal-200 font-bold'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
+                      }`}
+                    >
+                      <Filter className="w-3.5 h-3.5" /> Custom Topics
+                    </button>
+                  </div>
                 </div>
+
+                {selectionMode === 'pack' ? (
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="pack-select"
+                      className="block text-xs font-mono uppercase text-slate-300"
+                    >
+                      Choose Battle Mode Preset
+                    </label>
+                    {/* Quick 1-click Battle Preset Pills */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {CHALLENGE_PACKS.slice(0, 5).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPackId(p.id);
+                            setChallengeCount(p.challengeIds.length);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition ${
+                            selectedPackId === p.id
+                              ? 'bg-sky-500 text-slate-950 border-sky-400 font-bold'
+                              : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                          }`}
+                        >
+                          {p.badgeLabel || p.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      id="pack-select"
+                      value={selectedPackId}
+                      onChange={(e) => {
+                        const pack = CHALLENGE_PACKS.find(
+                          (p) => p.id === e.target.value
+                        );
+                        setSelectedPackId(e.target.value);
+                        if (pack) setChallengeCount(pack.challengeIds.length);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-400"
+                    >
+                      {CHALLENGE_PACKS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-slate-400">
+                      {selectedPack.description}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-slate-950 border border-teal-500/40 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-mono uppercase text-teal-300 font-bold">
+                        Select Battle Topics ({customFilteredIds.length} Matching)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTopics([...ALL_TOPICS])}
+                        className="text-[11px] text-sky-300 hover:underline"
+                      >
+                        Select All
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {ALL_TOPICS.map((topic) => {
+                        const checked = selectedTopics.includes(topic);
+                        return (
+                          <label
+                            key={topic}
+                            className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleTopic(topic)}
+                              className="accent-teal-400"
+                            />
+                            <span>{topic}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                      <span className="text-[11px] font-mono uppercase text-slate-400 block">
+                        Include Difficulty Levels:
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {(['EASY', 'MEDIUM', 'CHALLENGE'] as const).map(
+                          (tier) => (
+                            <button
+                              key={tier}
+                              type="button"
+                              onClick={() => toggleDifficulty(tier)}
+                              className={`px-2 py-1 rounded text-[11px] font-mono border transition ${
+                                selectedDifficulties.includes(tier)
+                                  ? 'bg-teal-500/25 border-teal-400 text-teal-200 font-bold'
+                                  : 'bg-slate-900 border-slate-800 text-slate-500'
+                              }`}
+                            >
+                              {tier}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label
                     htmlFor="num-challenges"
                     className="block text-xs font-mono uppercase text-slate-300 mb-1"
                   >
-                    Number of Challenges ({challengeCount})
+                    Number of Rounds (
+                    {Math.min(challengeCount, candidateIds.length)} of{' '}
+                    {candidateIds.length})
                   </label>
                   <input
                     id="num-challenges"
                     type="range"
                     min={1}
-                    max={selectedPack.challengeIds.length}
-                    value={Math.min(
-                      challengeCount,
-                      selectedPack.challengeIds.length
-                    )}
+                    max={Math.max(1, candidateIds.length)}
+                    value={Math.min(challengeCount, candidateIds.length)}
                     onChange={(e) => setChallengeCount(Number(e.target.value))}
                     className="w-full accent-sky-400"
                   />
@@ -757,7 +996,7 @@ on conflict (id) do nothing;`}
                   type="submit"
                   className="w-full py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-display font-bold text-sm transition flex items-center justify-center gap-1.5"
                 >
-                  <RefreshCw className="w-4 h-4" /> Generate New 6-Digit PIN
+                  <RefreshCw className="w-4 h-4" /> Launch Battle &amp; Generate PIN
                 </button>
               </form>
             </div>
@@ -798,7 +1037,7 @@ on conflict (id) do nothing;`}
                           {ch ? `${ch.title} (#${ch.number})` : cid}
                         </span>
                         <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 shrink-0">
-                          {ch?.engineType.replace('_', ' ')}
+                          {ch ? getDifficultyTier(ch.difficulty) : ''}
                         </span>
                       </button>
                     );
@@ -864,14 +1103,44 @@ on conflict (id) do nothing;`}
                   </div>
                 </div>
 
+                {/* Visual Battle Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+                    <span>
+                      BATTLE PROGRESS: ROUND {currentRoundIdx + 1} OF{' '}
+                      {totalRounds}
+                    </span>
+                    <span>
+                      {Math.round(((currentRoundIdx + 1) / totalRounds) * 100)}%
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {session.challengeIds.map((cid, idx) => (
+                      <button
+                        key={`${cid}-prog-${idx}`}
+                        type="button"
+                        onClick={() => handleSessionControl('active', idx)}
+                        title={`Jump to Round ${idx + 1}`}
+                        className={`h-2.5 flex-1 rounded-full transition-all ${
+                          idx === currentRoundIdx
+                            ? 'bg-sky-400 ring-2 ring-sky-300/50'
+                            : idx < currentRoundIdx
+                            ? 'bg-emerald-500/80'
+                            : 'bg-slate-800 hover:bg-slate-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
                 {/* Timer Configuration Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono uppercase text-slate-400 font-semibold flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-sky-400" /> Round Timer Preset:
+                      <Clock className="w-3.5 h-3.5 text-sky-400" /> Optional Countdown Timer:
                     </span>
                     {[
-                      { label: 'Count Up Only', val: null },
+                      { label: 'No Limit (Count Up)', val: null },
                       { label: '60s', val: 60 },
                       { label: '90s', val: 90 },
                       { label: '120s', val: 120 },
@@ -1074,7 +1343,7 @@ on conflict (id) do nothing;`}
               <div className="rounded-3xl border-2 border-arena-border bg-arena-card/95 p-6 shadow-xl space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-xs font-bold">
                         ROUND {currentRoundIdx + 1} QUESTION • CHALLENGE #
                         {currentChallenge.number}
@@ -1082,8 +1351,11 @@ on conflict (id) do nothing;`}
                       <span className="px-2.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-xs">
                         {currentChallenge.engineType.replace('_', ' ').toUpperCase()}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs">
-                        {currentChallenge.difficulty}
+                      <span className="px-2.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-xs font-bold">
+                        {getDifficultyTier(currentChallenge.difficulty)}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded bg-slate-900 text-teal-300 font-mono text-xs">
+                        {currentChallenge.topicTag}
                       </span>
                     </div>
                     <h3 className="text-xl sm:text-2xl font-display font-bold text-white mt-1.5">
@@ -1129,15 +1401,26 @@ on conflict (id) do nothing;`}
                       <strong className="text-slate-300">Learning Objective:</strong>{' '}
                       {currentChallenge.learningObjective}
                     </span>
-                    {currentChallenge.simulatedInputs &&
-                      currentChallenge.simulatedInputs.length > 0 && (
-                        <span className="font-mono text-indigo-300">
-                          Simulated Input():{' '}
-                          <strong>
-                            {currentChallenge.simulatedInputs.join(', ')}
-                          </strong>
-                        </span>
-                      )}
+                    <div className="flex flex-wrap items-center gap-3">
+                      {currentChallenge.simulatedInputs &&
+                        currentChallenge.simulatedInputs.length > 0 && (
+                          <span className="font-mono text-indigo-300">
+                            Simulated Input():{' '}
+                            <strong>
+                              {currentChallenge.simulatedInputs.join(', ')}
+                            </strong>
+                          </span>
+                        )}
+                      {currentChallenge.simulatedRandomValues &&
+                        currentChallenge.simulatedRandomValues.length > 0 && (
+                          <span className="font-mono text-purple-300">
+                            Simulated random.randint():{' '}
+                            <strong>
+                              {currentChallenge.simulatedRandomValues.join(', ')}
+                            </strong>
+                          </span>
+                        )}
+                    </div>
                   </div>
                 </div>
 
@@ -1162,7 +1445,12 @@ on conflict (id) do nothing;`}
                             {i + 1}
                           </span>
                           <div className="overflow-x-auto">
-                            <HighlightedPythonLine line={line} />
+                            <HighlightedPythonLine
+                              line={line}
+                              showWhitespace={
+                                currentChallenge.engineType === 'fix_indentation'
+                              }
+                            />
                           </div>
                         </div>
                       ))}
@@ -1189,7 +1477,13 @@ on conflict (id) do nothing;`}
                                   {i + 1}
                                 </span>
                                 <div className="overflow-x-auto">
-                                  <HighlightedPythonLine line={line} />
+                                  <HighlightedPythonLine
+                                    line={line}
+                                    showWhitespace={
+                                      currentChallenge.engineType ===
+                                      'fix_indentation'
+                                    }
+                                  />
                                 </div>
                               </div>
                             ))}
@@ -1204,6 +1498,18 @@ on conflict (id) do nothing;`}
                             {currentChallenge.expectedOutput}
                           </pre>
                         </div>
+
+                        {/* Educational Concept Explanation */}
+                        <div className="p-3 rounded-xl bg-sky-950/50 border border-sky-500/40 text-xs text-sky-100 flex items-start gap-2">
+                          <BookOpen className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                          <div>
+                            <strong className="text-sky-300">
+                              Teaching Explanation:{' '}
+                            </strong>
+                            {currentChallenge.explanation ||
+                              currentChallenge.successFeedback}
+                          </div>
+                        </div>
                       </div>
                     ) : (
                       <div className="h-full flex flex-col items-center justify-center text-center py-6 space-y-2 text-slate-400">
@@ -1212,12 +1518,17 @@ on conflict (id) do nothing;`}
                           Model Solution Hidden for Classroom Projection
                         </div>
                         <p className="text-xs max-w-xs">
-                          Click <strong>&quot;Show Correct Answer &amp; Hints&quot;</strong> above to reveal the solution when reviewing with your class.
+                          Click <strong>&quot;Show Correct Answer &amp; Hints&quot;</strong> above to reveal the solution, explanation and loop visualiser when reviewing with your class.
                         </p>
                       </div>
                     )}
                   </div>
                 </div>
+
+                {/* Loop Visualiser on Teacher Projector when Answer Key is expanded */}
+                {showCorrectAnswer && currentChallengeLoopVis && (
+                  <LoopVisualiser visualisation={currentChallengeLoopVis} />
+                )}
 
                 {/* 3 Progressive Hints when Answer Key is expanded */}
                 {showCorrectAnswer && (
@@ -1350,15 +1661,15 @@ on conflict (id) do nothing;`}
           </div>
         </div>
       ) : (
-        /* Teacher Results & Analytics Tab (Section 18) */
+        /* Teacher Results & Analytics Tab (Topic-by-Topic Performance Breakdown) */
         <div className="rounded-3xl border-2 border-arena-border bg-arena-card/95 p-6 shadow-2xl space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
             <div>
               <h2 className="text-2xl font-display font-bold text-white">
-                Class Performance &amp; Challenge Analytics
+                Class Performance &amp; Topic-by-Topic Breakdown
               </h2>
               <p className="text-sm text-slate-300">
-                Review participant scores, most difficult challenges, and topic performance (nicknames only — zero personal data).
+                Review participant scores, topic accuracy, and focus areas for revision (nicknames only — zero personal data).
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1405,7 +1716,7 @@ on conflict (id) do nothing;`}
             </div>
             <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
               <div className="text-xs font-mono uppercase text-slate-400">
-                Total Submissions Logged
+                Total Solutions Logged
               </div>
               <div className="text-3xl font-mono font-bold text-emerald-300 mt-1">
                 {submissions.length}
@@ -1413,91 +1724,82 @@ on conflict (id) do nothing;`}
             </div>
           </div>
 
-          {/* Most Difficult Challenges in Session */}
-          <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
-            <h3 className="text-sm font-bold text-rose-300 uppercase font-mono">
-              Most Difficult Challenges (Focus Areas for Class Review)
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              {(session?.challengeIds || ['ch-17', 'ch-23', 'ch-27', 'ch-30'])
-                .slice(-4)
-                .map((cid) => {
-                  const ch = CHALLENGES.find((c) => c.id === cid);
-                  if (!ch) return null;
-                  const chSubs = submissions.filter(
-                    (s) => s.challengeId === ch.id
-                  );
-                  const solvedCount = chSubs.filter((s) => s.isCorrect).length;
+          {/* Topic-by-Topic Class Breakdown for Active Battle */}
+          {sessionTopicBreakdown.length > 0 && (
+            <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3">
+              <h3 className="text-sm font-bold text-teal-300 uppercase font-mono">
+                Final Topic-by-Topic Battle Performance Breakdown
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {sessionTopicBreakdown.map((item) => {
+                  const pct =
+                    item.totalPossibleSolves > 0
+                      ? Math.round(
+                          (item.actualSolves / item.totalPossibleSolves) * 100
+                        )
+                      : 0;
                   return (
                     <div
-                      key={ch.id}
-                      className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1"
+                      key={item.topic}
+                      className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2"
                     >
-                      <div className="font-mono text-rose-400 font-bold">
-                        #{ch.number} • {ch.difficulty}
-                      </div>
                       <div className="font-display font-bold text-white text-sm">
-                        {ch.title}
+                        {item.topic}
                       </div>
-                      <div className="text-slate-400">
-                        Topic: {ch.topicTag}
+                      <div className="flex items-center justify-between font-mono text-slate-400">
+                        <span>
+                          {item.roundCount}{' '}
+                          {item.roundCount === 1 ? 'round' : 'rounds'}
+                        </span>
+                        <span className="text-emerald-300 font-bold">
+                          {item.actualSolves}/{item.totalPossibleSolves} solves (
+                          {pct}%)
+                        </span>
                       </div>
-                      <div className="font-mono text-amber-300 pt-1">
-                        Solved in session: {solvedCount} / {players.length}
+                      <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-sky-500 to-teal-400"
+                          style={{ width: `${pct}%` }}
+                        />
                       </div>
                     </div>
                   );
                 })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
-              <h3 className="text-sm font-bold text-amber-300 uppercase font-mono">
-                Common Student Syntax &amp; Logic Errors
-              </h3>
-              <ul className="text-sm text-slate-300 space-y-1.5 list-disc list-inside">
-                <li>
-                  <strong>Missing colon ( : )</strong> at the end of{' '}
-                  <code>if</code>, <code>elif</code> and <code>for</code> lines
-                </li>
-                <li>
-                  <strong>Using single = instead of ==</strong> when comparing values inside an <code>if</code> statement
-                </li>
-                <li>
-                  <strong>Forgetting int() or float()</strong> around <code>input()</code> before doing maths
-                </li>
-                <li>
-                  <strong>Off-by-one stop numbers</strong> inside <code>range(start, stop)</code>
-                </li>
-              </ul>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
-              <h3 className="text-sm font-bold text-sky-300 uppercase font-mono">
-                Performance by Curriculum Topic (Weeks 1–7)
-              </h3>
-              <div className="space-y-2 text-xs">
-                {(
-                  [
-                    'Output & Syntax',
-                    'Variables & Data Types',
-                    'Input & Type Conversion',
-                    'Conditionals (if/elif/else)',
-                    'For Loops & range()',
-                  ] as TopicTag[]
-                ).map((topic) => (
-                  <div
-                    key={topic}
-                    className="flex items-center justify-between p-2 rounded bg-slate-950 border border-slate-800"
-                  >
-                    <span className="text-slate-200 font-medium">{topic}</span>
-                    <span className="font-mono text-emerald-300">
-                      Ready in Pack
-                    </span>
-                  </div>
-                ))}
               </div>
+            </div>
+          )}
+
+          {/* Round-by-Round Challenge Breakdown */}
+          <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3">
+            <h3 className="text-sm font-bold text-rose-300 uppercase font-mono">
+              Round-by-Round Solve Rates in Current Battle
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {(session?.challengeIds || []).map((cid, rIdx) => {
+                const ch = CHALLENGES.find((c) => c.id === cid);
+                if (!ch) return null;
+                const chSubs = submissions.filter(
+                  (s) => s.roundIndex === rIdx && s.isCorrect
+                );
+                const solvedCount = chSubs.length;
+                return (
+                  <div
+                    key={`${ch.id}-${rIdx}`}
+                    className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1"
+                  >
+                    <div className="font-mono text-sky-400 font-bold">
+                      R{rIdx + 1} • #{ch.number} ({getDifficultyTier(ch.difficulty)})
+                    </div>
+                    <div className="font-display font-bold text-white text-sm">
+                      {ch.title}
+                    </div>
+                    <div className="text-slate-400">{ch.topicTag}</div>
+                    <div className="font-mono text-amber-300 pt-1">
+                      Solved: {solvedCount} / {players.length}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Lock, Edit3, CornerDownRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Lock, Edit3, CornerDownRight, Eye } from 'lucide-react';
 import { HighlightedPythonLine } from './SyntaxHighlighter';
 
 interface GuidedCodeEditorProps {
@@ -8,6 +8,7 @@ interface GuidedCodeEditorProps {
   onChangeLine: (lineIndex: number, newValue: string) => void;
   disabled?: boolean;
   engineLabel?: string;
+  defaultShowWhitespace?: boolean;
 }
 
 export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
@@ -16,10 +17,19 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
   onChangeLine,
   disabled = false,
   engineLabel = 'Guided Python Editor',
+  defaultShowWhitespace = false,
 }) => {
   const [focusedLine, setFocusedLine] = useState<number | null>(
     editableLineIndices[0] ?? null
   );
+  const [showWhitespace, setShowWhitespace] = useState<boolean>(
+    defaultShowWhitespace
+  );
+
+  useEffect(() => {
+    setShowWhitespace(defaultShowWhitespace);
+    setFocusedLine(editableLineIndices[0] ?? null);
+  }, [defaultShowWhitespace, editableLineIndices]);
 
   const editableSet = new Set(editableLineIndices);
 
@@ -50,7 +60,21 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-slate-300">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-300">
+          <button
+            type="button"
+            onClick={() => setShowWhitespace((prev) => !prev)}
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded border font-mono transition ${
+              showWhitespace
+                ? 'bg-teal-500/20 text-teal-200 border-teal-400/50 font-bold'
+                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+            }`}
+            title="Show or hide visible leading spaces (····) for Python indentation"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            {showWhitespace ? 'Spaces Visible (····)' : 'Show Spaces (····)'}
+          </button>
+
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
             <Edit3 className="w-3.5 h-3.5" /> Editable Line
           </span>
@@ -63,15 +87,19 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
       {/* Indentation helper bar for focused editable line */}
       {focusedLine !== null && editableSet.has(focusedLine) && !disabled && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-slate-900/60 border-b border-slate-800 text-xs">
-          <span className="text-slate-300 flex items-center gap-1.5">
+          <span className="text-slate-300 flex items-center gap-2">
             <CornerDownRight className="w-3.5 h-3.5 text-sky-400" />
             Editing <strong>Line {focusedLine + 1}</strong>
+            <span className="px-2 py-0.5 rounded bg-slate-800 text-sky-300 font-mono">
+              Leading Spaces:{' '}
+              {((lines[focusedLine] || '').match(/^( *)/)?.[1] || '').length}
+            </span>
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => handleIndent(focusedLine, 4)}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-mono transition focus:outline-none focus:ring-2 focus:ring-sky-400"
+              className="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-mono font-semibold transition focus:outline-none focus:ring-2 focus:ring-sky-400"
               title="Add 4 spaces indentation at start of line"
             >
               +4 Spaces (Indent)
@@ -82,7 +110,7 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
               className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-mono transition focus:outline-none focus:ring-2 focus:ring-sky-400"
               title="Remove 4 spaces indentation from start of line"
             >
-              -4 Spaces
+              -4 Spaces (Unindent)
             </button>
           </div>
         </div>
@@ -93,6 +121,7 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
         {lines.map((lineText, idx) => {
           const isEditable = editableSet.has(idx);
           const isFocused = focusedLine === idx;
+          const leadingSpaceCount = (lineText.match(/^( *)/)?.[1] || '').length;
 
           if (!isEditable) {
             return (
@@ -109,7 +138,10 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
                   aria-hidden="true"
                 />
                 <div className="overflow-x-auto flex-1">
-                  <HighlightedPythonLine line={lineText} />
+                  <HighlightedPythonLine
+                    line={lineText}
+                    showWhitespace={showWhitespace}
+                  />
                 </div>
               </div>
             );
@@ -142,11 +174,6 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
                   disabled={disabled}
                   onFocus={() => setFocusedLine(idx)}
                   onChange={(e) => onChangeLine(idx, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Tab' && !e.shiftKey) {
-                      // Allow normal keyboard tab navigation unless Alt+I is pressed, or keep standard accessibility
-                    }
-                  }}
                   spellCheck={false}
                   autoCapitalize="off"
                   autoComplete="off"
@@ -157,11 +184,22 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
                 />
               </div>
               {/* Syntax highlighted live preview underneath the input for readability */}
-              <div className="pl-14 text-xs sm:text-sm opacity-90 flex items-center gap-2 overflow-x-auto">
-                <span className="text-slate-400 text-[11px] uppercase tracking-wider shrink-0">
-                  Preview:
-                </span>
-                <HighlightedPythonLine line={lineText} />
+              <div className="pl-14 text-xs sm:text-sm opacity-95 flex flex-wrap items-center justify-between gap-2 overflow-x-auto">
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-400 text-[11px] uppercase tracking-wider shrink-0">
+                    Preview:
+                  </span>
+                  <HighlightedPythonLine
+                    line={lineText}
+                    showWhitespace={showWhitespace}
+                  />
+                </div>
+                {showWhitespace && (
+                  <span className="text-[11px] font-mono text-teal-300 bg-teal-950/60 px-2 py-0.5 rounded border border-teal-500/30">
+                    {leadingSpaceCount} leading{' '}
+                    {leadingSpaceCount === 1 ? 'space' : 'spaces'}
+                  </span>
+                )}
               </div>
             </div>
           );
@@ -170,4 +208,3 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
     </div>
   );
 };
-

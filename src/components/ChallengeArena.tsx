@@ -15,14 +15,26 @@ import {
   ArrowRight,
   Terminal,
   Sparkles,
+  AlignLeft,
+  Search,
+  Wrench,
+  BookOpen,
 } from 'lucide-react';
-import { Challenge, EngineType, ValidationResult } from '../types/game';
+import {
+  Challenge,
+  DifficultyTier,
+  EngineType,
+  getDifficultyTier,
+  ValidationResult,
+} from '../types/game';
 import { validateChallengeSubmission } from '../utils/pythonValidator';
 import { calculatePracticeStars, calculatePracticeXp } from '../utils/scoring';
 import { GuidedCodeEditor } from './GuidedCodeEditor';
 import { CodeBuilderEngine } from './CodeBuilderEngine';
 import { PredictOutputEngine } from './PredictOutputEngine';
 import { RobotProgrammerEngine } from './RobotProgrammerEngine';
+import { SpotTheBugEngine } from './SpotTheBugEngine';
+import { LoopVisualiser } from './LoopVisualiser';
 import { sound } from '../utils/sound';
 
 interface ChallengeArenaProps {
@@ -41,39 +53,81 @@ interface ChallengeArenaProps {
   alreadySubmittedInRound?: boolean;
 }
 
-const ENGINE_BADGES: Record<
+export const ENGINE_BADGES: Record<
   EngineType,
-  { label: string; color: string; icon: React.ReactNode }
+  { label: string; typeCode: string; color: string; icon: React.ReactNode }
 > = {
+  predict_output: {
+    label: 'Type A • Predict the Output',
+    typeCode: 'TYPE A',
+    color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+    icon: <Eye className="w-4 h-4" />,
+  },
   bug_hunter: {
-    label: 'Bug Hunter',
+    label: 'Type B • Fix the Broken Code',
+    typeCode: 'TYPE B',
     color: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
     icon: <Bug className="w-4 h-4" />,
   },
+  fix_indentation: {
+    label: 'Type C • Fix the Indentation',
+    typeCode: 'TYPE C',
+    color: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
+    icon: <AlignLeft className="w-4 h-4" />,
+  },
   code_builder: {
-    label: 'Code Builder',
+    label: 'Type D • Order the Code',
+    typeCode: 'TYPE D',
     color: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
     icon: <Layers className="w-4 h-4" />,
   },
   missing_code: {
-    label: 'Missing Code',
+    label: 'Type E • Complete Missing Code',
+    typeCode: 'TYPE E',
     color: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
     icon: <Puzzle className="w-4 h-4" />,
   },
-  predict_output: {
-    label: 'Predict the Output',
-    color: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
-    icon: <Eye className="w-4 h-4" />,
+  spot_the_bug: {
+    label: 'Type F • Spot the Bug',
+    typeCode: 'TYPE F',
+    color: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/40',
+    icon: <Search className="w-4 h-4" />,
+  },
+  build_code: {
+    label: 'Type G • Build the Code',
+    typeCode: 'TYPE G',
+    color: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+    icon: <Wrench className="w-4 h-4" />,
   },
   robot_programmer: {
-    label: 'Robot Programmer',
+    label: 'Robot Grid Programmer',
+    typeCode: 'ROBOT',
     color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
     icon: <Bot className="w-4 h-4" />,
   },
   final_boss: {
     label: 'Final Boss Challenge',
+    typeCode: 'BOSS',
     color: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
     icon: <Trophy className="w-4 h-4" />,
+  },
+};
+
+const DIFFICULTY_TIER_BADGES: Record<
+  DifficultyTier,
+  { label: string; color: string }
+> = {
+  EASY: {
+    label: 'EASY',
+    color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  },
+  MEDIUM: {
+    label: 'MEDIUM',
+    color: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  },
+  CHALLENGE: {
+    label: 'CHALLENGE',
+    color: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
   },
 };
 
@@ -97,6 +151,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
 
   const [lines, setLines] = useState<string[]>(() => getInitialLines(challenge));
   const [prediction, setPrediction] = useState<string>('');
+  const [spotLineIdx, setSpotLineIdx] = useState<number | null>(null);
+  const [spotOptionId, setSpotOptionId] = useState<string>('');
   const [hintsRevealed, setHintsRevealed] = useState<number>(0);
   const [attempts, setAttempts] = useState<number>(0);
   const [validation, setValidation] = useState<ValidationResult | null>(null);
@@ -107,6 +163,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   useEffect(() => {
     setLines(getInitialLines(challenge));
     setPrediction('');
+    setSpotLineIdx(null);
+    setSpotOptionId('');
     setHintsRevealed(0);
     setAttempts(0);
     setValidation(null);
@@ -118,6 +176,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
     sound.playClick();
     setLines(getInitialLines(challenge));
     setPrediction('');
+    setSpotLineIdx(null);
+    setSpotOptionId('');
     setValidation(null);
   };
 
@@ -135,8 +195,17 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   };
 
   const handleCheckCode = () => {
-    const submissionText =
-      challenge.engineType === 'predict_output' ? prediction : lines.join('\n');
+    let submissionText = lines.join('\n');
+    if (challenge.engineType === 'predict_output') {
+      submissionText = prediction;
+    } else if (
+      challenge.engineType === 'spot_the_bug' &&
+      challenge.spotBugConfig
+    ) {
+      submissionText = `SPOT_BUG:line=${
+        spotLineIdx !== null ? spotLineIdx : -1
+      }:option=${spotOptionId}`;
+    }
 
     const nextAttempts = attempts + 1;
     setAttempts(nextAttempts);
@@ -155,7 +224,10 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         const stars = calculatePracticeStars(hintsRevealed);
         const xpEarned = calculatePracticeXp(challenge.xpReward, hintsRevealed);
         onComplete({
-          code: submissionText,
+          code:
+            challenge.engineType === 'spot_the_bug'
+              ? challenge.correctSolution
+              : submissionText,
           hintsUsed: hintsRevealed,
           attempts: nextAttempts,
           timeTakenSeconds: elapsedSeconds,
@@ -169,8 +241,17 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
   };
 
   const badge = ENGINE_BADGES[challenge.engineType];
+  const diffTier = getDifficultyTier(challenge.difficulty);
+  const diffBadge = DIFFICULTY_TIER_BADGES[diffTier];
   const potentialStars = calculatePracticeStars(hintsRevealed);
   const isLocked = mode === 'championship' && alreadySubmittedInRound;
+
+  const usesGuidedEditor =
+    challenge.engineType === 'bug_hunter' ||
+    challenge.engineType === 'fix_indentation' ||
+    challenge.engineType === 'missing_code' ||
+    challenge.engineType === 'build_code' ||
+    challenge.engineType === 'final_boss';
 
   return (
     <div className="space-y-5">
@@ -187,8 +268,13 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
               {badge.icon}
               {badge.label}
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-slate-800/80 text-slate-300 text-xs font-medium border border-slate-700">
-              {challenge.difficulty}
+            <span
+              className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${diffBadge.color}`}
+            >
+              {diffBadge.label}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-slate-300 text-xs border border-slate-800">
+              {challenge.topicTag}
             </span>
           </div>
 
@@ -226,28 +312,37 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800/80 text-xs text-slate-300">
           <div>
-            <strong className="text-sky-300">Learning Goal:</strong>{' '}
+            <strong className="text-sky-300">Learning Objective:</strong>{' '}
             {challenge.learningObjective}
           </div>
-          {challenge.simulatedInputs && challenge.simulatedInputs.length > 0 && (
-            <div className="px-2.5 py-1 rounded bg-indigo-950/80 border border-indigo-500/40 text-indigo-200 font-mono">
-              Simulated User Input: <strong>{challenge.simulatedInputs.join(', ')}</strong>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {challenge.simulatedInputs && challenge.simulatedInputs.length > 0 && (
+              <div className="px-2.5 py-1 rounded bg-indigo-950/80 border border-indigo-500/40 text-indigo-200 font-mono">
+                Simulated User Input:{' '}
+                <strong>{challenge.simulatedInputs.join(', ')}</strong>
+              </div>
+            )}
+            {challenge.simulatedRandomValues &&
+              challenge.simulatedRandomValues.length > 0 && (
+                <div className="px-2.5 py-1 rounded bg-purple-950/80 border border-purple-500/40 text-purple-200 font-mono">
+                  Simulated random.randint():{' '}
+                  <strong>{challenge.simulatedRandomValues.join(', ')}</strong>
+                </div>
+              )}
+          </div>
         </div>
       </div>
 
       {/* Interactive Minigame Engine */}
       <div>
-        {(challenge.engineType === 'bug_hunter' ||
-          challenge.engineType === 'missing_code' ||
-          challenge.engineType === 'final_boss') && (
+        {usesGuidedEditor && (
           <GuidedCodeEditor
             lines={lines}
             editableLineIndices={challenge.editableLineIndices}
             onChangeLine={handleLineChange}
             disabled={isLocked}
             engineLabel={badge.label}
+            defaultShowWhitespace={challenge.engineType === 'fix_indentation'}
           />
         )}
 
@@ -266,6 +361,18 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
             onChangePrediction={setPrediction}
             disabled={isLocked}
             expectedLineCount={challenge.expectedOutput.split('\n').length}
+          />
+        )}
+
+        {challenge.engineType === 'spot_the_bug' && challenge.spotBugConfig && (
+          <SpotTheBugEngine
+            lines={challenge.initialLines}
+            config={challenge.spotBugConfig}
+            selectedLineIndex={spotLineIdx}
+            selectedOptionId={spotOptionId}
+            onSelectLine={setSpotLineIdx}
+            onSelectOption={setSpotOptionId}
+            disabled={isLocked}
           />
         )}
 
@@ -290,7 +397,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-600 font-semibold text-sm transition focus:outline-none focus:ring-2 focus:ring-sky-400"
           >
             <RotateCcw className="w-4 h-4" />
-            Reset Code
+            Reset Answer
           </button>
 
           <button
@@ -314,7 +421,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-teal-500 hover:from-sky-400 hover:to-teal-400 disabled:opacity-50 text-slate-950 font-display font-bold text-base shadow-lg shadow-sky-500/20 transition transform active:scale-95 focus:outline-none focus:ring-2 focus:ring-sky-300"
           >
             <Play className="w-5 h-5 fill-current" />
-            Check Code
+            Check Answer
           </button>
 
           {validation?.isValid && hasNextChallenge && onNextChallenge && (
@@ -333,7 +440,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         </div>
       </div>
 
-      {/* Progressive Hints Panel (Hint 1: Question, Hint 2: Line/Rule, Hint 3: Example) */}
+      {/* Progressive Hints Panel (Hint 1: Small Clue, Hint 2: Specific Explanation, Hint 3: Worked Example) */}
       {hintsRevealed > 0 && (
         <div
           className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 space-y-2.5"
@@ -346,9 +453,9 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {challenge.hints.slice(0, hintsRevealed).map((hintText, idx) => {
               const titles = [
-                'Hint 1: Think About It',
-                'Hint 2: Python Rule',
-                'Hint 3: Similar Example',
+                'Hint 1: Small Clue',
+                'Hint 2: Specific Explanation',
+                'Hint 3: Similar Worked Example',
               ];
               return (
                 <div
@@ -366,9 +473,9 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         </div>
       )}
 
-      {/* Simulated Terminal Output & Feedback Panel */}
+      {/* Simulated Terminal Output & Educational Feedback Panel */}
       <div
-        className={`rounded-2xl border-2 p-4 shadow-xl transition ${
+        className={`rounded-2xl border-2 p-4 shadow-xl transition space-y-4 ${
           !validation
             ? 'border-arena-border bg-slate-950/90'
             : validation.isValid
@@ -378,22 +485,24 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
         role="status"
         aria-live="polite"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-800 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800 text-xs">
           <span className="font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <Terminal className="w-4 h-4 text-sky-400" />
             Python Terminal Output (Safe Deterministic Simulator)
           </span>
-          <span className="font-mono text-slate-400">
-            Expected Output:{' '}
-            <strong className="text-emerald-300">
-              {challenge.expectedOutput.replace(/\n/g, ' ↵ ')}
-            </strong>
-          </span>
+          {challenge.engineType !== 'predict_output' && (
+            <span className="font-mono text-slate-400">
+              Expected Output:{' '}
+              <strong className="text-emerald-300">
+                {challenge.expectedOutput.replace(/\n/g, ' ↵ ')}
+              </strong>
+            </span>
+          )}
         </div>
 
         {!validation ? (
           <div className="text-sm text-slate-400 font-mono py-2">
-            &gt; Edit the code above and click <strong>Check Code</strong> to test your Python program...
+            &gt; Complete your answer above and click <strong>Check Answer</strong> to test your Python logic...
           </div>
         ) : (
           <div className="space-y-3">
@@ -402,7 +511,7 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
               {validation.terminalOutput || '(No output)'}
             </div>
 
-            {/* Educational Feedback Banner */}
+            {/* Primary Result & Feedback Banner */}
             <div
               className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border ${
                 validation.isValid
@@ -418,7 +527,9 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                 )}
                 <div>
                   <div className="font-bold text-base">
-                    {validation.isValid ? 'Challenge Complete!' : 'Keep Going — Try Again!'}
+                    {validation.isValid
+                      ? 'Challenge Complete!'
+                      : 'Keep Going — Try Again!'}
                   </div>
                   <p className="text-sm sm:text-base mt-0.5">
                     {validation.feedbackMessage}
@@ -435,10 +546,27 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Educational Concept Explanation Box (Section 6 — Always shown after answering) */}
+            {validation.educationalExplanation && (
+              <div className="p-3.5 rounded-xl bg-sky-950/40 border border-sky-500/40 flex items-start gap-2.5 text-xs sm:text-sm text-sky-100">
+                <BookOpen className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-sky-300 font-display">
+                    Python Takeaway:{' '}
+                  </strong>
+                  <span>{validation.educationalExplanation}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Loop Visualiser (Section 4 — Shown after loop-related questions) */}
+            {validation.loopVisualisation && (
+              <LoopVisualiser visualisation={validation.loopVisualisation} />
+            )}
           </div>
         )}
       </div>
     </div>
   );
 };
-

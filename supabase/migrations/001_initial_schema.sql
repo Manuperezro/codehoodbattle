@@ -15,7 +15,7 @@ create table if not exists public.teacher_profiles (
 -- 2. CHALLENGE CATALOGUE (Server-side reference for validation & scoring)
 create table if not exists public.challenge_catalogue (
   id text primary key,
-  challenge_number int not null unique check (challenge_number between 1 and 30),
+  challenge_number int not null unique check (challenge_number between 1 and 70),
   title text not null,
   world_id text not null,
   difficulty text not null,

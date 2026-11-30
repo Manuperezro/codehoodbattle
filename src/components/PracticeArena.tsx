@@ -9,15 +9,19 @@ import {
   BarChart3,
   Award,
   RotateCcw,
+  Flame,
+  Filter,
 } from 'lucide-react';
 import { CHALLENGES, WORLDS } from '../data/challenges';
 import { ACHIEVEMENT_BADGES } from '../data/badges';
 import {
   ChallengeProgress,
+  DifficultyTier,
+  getDifficultyTier,
   TopicTag,
   WorldId,
 } from '../types/game';
-import { ChallengeArena } from './ChallengeArena';
+import { ChallengeArena, ENGINE_BADGES } from './ChallengeArena';
 import { sound } from '../utils/sound';
 
 interface PracticeArenaProps {
@@ -37,6 +41,18 @@ interface PracticeArenaProps {
   onResetProgress: () => void;
 }
 
+const ALL_TOPICS: TopicTag[] = [
+  'Output & Syntax',
+  'Variables & Data Types',
+  'Input & Type Conversion',
+  'Arithmetic & Comparisons',
+  'Conditionals (if/elif/else)',
+  'For Loops & range()',
+  'While Loops & Counters',
+  'Calculators & Currency',
+  'Combined Problem Solving',
+];
+
 export const PracticeArena: React.FC<PracticeArenaProps> = ({
   nickname,
   onChangeNickname,
@@ -45,17 +61,36 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
   onResetProgress,
 }) => {
   const [selectedWorldId, setSelectedWorldId] = useState<WorldId>('world-1');
-  const [activeChallengeId, setActiveChallengeId] = useState<string | null>(null);
+  const [difficultyFilter, setDifficultyFilter] = useState<
+    'ALL' | DifficultyTier
+  >('ALL');
+  const [activeChallengeId, setActiveChallengeId] = useState<string | null>(
+    null
+  );
   const [showResultsSummary, setShowResultsSummary] = useState<boolean>(false);
+  const [practiceStreak, setPracticeStreak] = useState<number>(0);
 
   const activeChallenge = activeChallengeId
     ? CHALLENGES.find((c) => c.id === activeChallengeId) || null
     : null;
 
-  const worldChallenges = CHALLENGES.filter((c) => c.worldId === selectedWorldId);
-  const selectedWorld = WORLDS.find((w) => w.id === selectedWorldId)!;
+  const worldChallenges = CHALLENGES.filter((c) => {
+    if (c.worldId !== selectedWorldId) return false;
+    if (
+      difficultyFilter !== 'ALL' &&
+      getDifficultyTier(c.difficulty) !== difficultyFilter
+    ) {
+      return false;
+    }
+    return true;
+  });
 
-  // Overall stats
+  const selectedWorld =
+    WORLDS.find((w) => w.id === selectedWorldId) || WORLDS[0];
+
+  // Overall stats across all 70 challenges
+  const totalChallengesCount = CHALLENGES.length;
+  const maxTotalStars = totalChallengesCount * 3;
   const completedList = CHALLENGES.filter((c) => progress[c.id]?.completed);
   const totalCompleted = completedList.length;
   const totalStars = Object.values(progress).reduce(
@@ -70,7 +105,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     b.isUnlocked(progress)
   ).length;
 
-  // Topic analysis for Student Results screen (Section 18)
+  // Topic-by-topic analysis for Student Results screen
   const topicStats = React.useMemo(() => {
     const topics: Record<
       TopicTag,
@@ -82,11 +117,14 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       'Arithmetic & Comparisons': { total: 0, completed: 0, stars: 0, maxStars: 0 },
       'Conditionals (if/elif/else)': { total: 0, completed: 0, stars: 0, maxStars: 0 },
       'For Loops & range()': { total: 0, completed: 0, stars: 0, maxStars: 0 },
+      'While Loops & Counters': { total: 0, completed: 0, stars: 0, maxStars: 0 },
+      'Calculators & Currency': { total: 0, completed: 0, stars: 0, maxStars: 0 },
       'Combined Problem Solving': { total: 0, completed: 0, stars: 0, maxStars: 0 },
     };
 
     for (const ch of CHALLENGES) {
       const bucket = topics[ch.topicTag];
+      if (!bucket) continue;
       bucket.total += 1;
       bucket.maxStars += 3;
       const p = progress[ch.id];
@@ -96,9 +134,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       }
     }
 
-    const entries = Object.entries(topics) as Array<
-      [TopicTag, { total: number; completed: number; stars: number; maxStars: number }]
-    >;
+    const entries = ALL_TOPICS.map(
+      (t) => [t, topics[t]] as [TopicTag, typeof topics[TopicTag]]
+    );
 
     const strongest = entries
       .filter(([, v]) => v.completed > 0 && v.stars / (v.completed * 3) >= 0.8)
@@ -113,13 +151,22 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
   // If playing a challenge
   if (activeChallenge) {
+    const currentIndexInWorld = worldChallenges.findIndex(
+      (c) => c.id === activeChallenge.id
+    );
+    const nextInWorld =
+      currentIndexInWorld >= 0 && currentIndexInWorld < worldChallenges.length - 1
+        ? worldChallenges[currentIndexInWorld + 1]
+        : null;
+
     const currentIndexInAll = CHALLENGES.findIndex(
       (c) => c.id === activeChallenge.id
     );
     const nextChallenge =
-      currentIndexInAll >= 0 && currentIndexInAll < CHALLENGES.length - 1
+      nextInWorld ||
+      (currentIndexInAll >= 0 && currentIndexInAll < CHALLENGES.length - 1
         ? CHALLENGES[currentIndexInAll + 1]
-        : null;
+        : null);
 
     return (
       <div className="space-y-4">
@@ -136,7 +183,13 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             Back to {activeChallenge.worldName}
           </button>
 
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-mono text-slate-300">
+          <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm font-mono text-slate-300">
+            {practiceStreak > 0 && (
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 font-bold">
+                <Flame className="w-4 h-4 text-orange-400 fill-orange-400" />
+                {practiceStreak} Solve Streak!
+              </span>
+            )}
             <span>Practice Mode (No Timer • Unlimited Attempts)</span>
           </div>
         </div>
@@ -152,6 +205,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             }
           }}
           onComplete={(res) => {
+            setPracticeStreak((prev) => prev + 1);
             onRecordCompletion(activeChallenge.id, {
               code: res.code,
               hintsUsed: res.hintsUsed,
@@ -171,17 +225,29 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       <div className="rounded-2xl border-2 border-arena-border bg-arena-card/90 p-5 shadow-xl flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="text-xs font-mono uppercase tracking-wider text-teal-300 font-semibold mb-1">
-            Mode A — Independent Practice Arena
+            Mode A — Independent Practice Arena (70 Challenges • 9 Worlds)
           </div>
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-white">
             Choose a World &amp; Master Python
           </h1>
           <p className="text-sm text-slate-300 mt-1">
-            Work at your own pace with progressive hints, stars and XP. No countdown timer!
+            Work at your own pace with progressive hints, loop visualisations, stars and XP.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {practiceStreak > 0 && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/50 border border-amber-500/50 flex items-center gap-2">
+              <Flame className="w-5 h-5 text-orange-400 fill-orange-400" />
+              <div>
+                <div className="text-[11px] uppercase text-amber-300">Streak</div>
+                <div className="font-mono font-bold text-lg text-white">
+                  {practiceStreak} 🔥
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-sky-400" />
             <div>
@@ -197,7 +263,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             <div>
               <div className="text-[11px] uppercase text-slate-400">Stars</div>
               <div className="font-mono font-bold text-lg text-amber-300">
-                {totalStars} / 90
+                {totalStars} / {maxTotalStars}
               </div>
             </div>
           </div>
@@ -207,7 +273,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             <div>
               <div className="text-[11px] uppercase text-slate-400">Solved</div>
               <div className="font-mono font-bold text-lg text-emerald-300">
-                {totalCompleted} / 30
+                {totalCompleted} / {totalChallengesCount}
               </div>
             </div>
           </div>
@@ -231,12 +297,12 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 font-semibold text-sm transition"
           >
             <BarChart3 className="w-4 h-4" />
-            {showResultsSummary ? 'Hide My Report' : 'My Progress Report'}
+            {showResultsSummary ? 'Hide My Report' : 'My Topic Report'}
           </button>
         </div>
       </div>
 
-      {/* Student Progress & Results Panel (Section 18) */}
+      {/* Student Topic-by-Topic Progress & Results Panel */}
       {showResultsSummary && (
         <div className="rounded-2xl border-2 border-sky-500/50 bg-slate-900/95 p-6 shadow-2xl space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
@@ -244,7 +310,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               <Award className="w-8 h-8 text-amber-400" />
               <div>
                 <h2 className="text-xl font-display font-bold text-white">
-                  Student Progress Report
+                  Student Topic-by-Topic Performance Report
                 </h2>
                 <p className="text-xs text-slate-400">
                   Saved locally in this browser • Gateway Level 2 Programming (T/618/3703)
@@ -298,19 +364,19 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               </h3>
               {topicStats.toPractise.length > 0 ? (
                 <ul className="space-y-1 text-sm text-slate-200 list-disc list-inside">
-                  {topicStats.toPractise.slice(0, 4).map((t) => (
+                  {topicStats.toPractise.slice(0, 5).map((t) => (
                     <li key={t}>{t}</li>
                   ))}
                 </ul>
               ) : (
                 <p className="text-sm text-emerald-300">
-                  Amazing! You have mastered every topic across all 7 worlds!
+                  Amazing! You have mastered every topic across all 9 worlds!
                 </p>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {topicStats.entries.map(([topic, stat]) => (
               <div
                 key={topic}
@@ -329,19 +395,24 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <div
                     className="h-full bg-gradient-to-r from-sky-500 to-teal-400"
                     style={{
-                      width: `${Math.round((stat.completed / stat.total) * 100)}%`,
+                      width: `${
+                        stat.total > 0
+                          ? Math.round((stat.completed / stat.total) * 100)
+                          : 0
+                      }%`,
                     }}
                   />
                 </div>
               </div>
             ))}
           </div>
+
           {/* Achievement Badges Showcase */}
           <div className="space-y-2.5">
             <h3 className="text-sm font-bold text-amber-300 uppercase font-mono">
               Achievement Badges ({unlockedBadgesCount}/{ACHIEVEMENT_BADGES.length} Unlocked)
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {ACHIEVEMENT_BADGES.map((badge) => {
                 const unlocked = badge.isUnlocked(progress);
                 return (
@@ -376,8 +447,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         </div>
       )}
 
-      {/* 7 World Selection Tabs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+      {/* 9 World Selection Tabs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2.5">
         {WORLDS.map((world) => {
           const isSelected = world.id === selectedWorldId;
           const worldSolved = world.challengeIds.filter(
@@ -393,7 +464,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 sound.playClick();
                 setSelectedWorldId(world.id);
               }}
-              className={`text-left p-3.5 rounded-xl border-2 transition flex flex-col justify-between ${
+              className={`text-left p-3 rounded-xl border-2 transition flex flex-col justify-between ${
                 isSelected
                   ? 'border-sky-400 bg-sky-950/50 shadow-lg shadow-sky-500/15'
                   : 'border-arena-border bg-arena-card/70 hover:border-slate-600'
@@ -408,16 +479,20 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                     {worldSolved}/{worldTotal}
                   </span>
                 </div>
-                <div className="font-display font-bold text-sm text-white leading-snug">
+                <div className="font-display font-bold text-xs sm:text-sm text-white leading-snug">
                   {world.title.replace(/^World \d+:\s*/, '')}
                 </div>
               </div>
 
-              <div className="mt-3 w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div className="mt-2.5 w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className={`h-full bg-gradient-to-r ${world.accentColor}`}
                   style={{
-                    width: `${Math.round((worldSolved / worldTotal) * 100)}%`,
+                    width: `${
+                      worldTotal > 0
+                        ? Math.round((worldSolved / worldTotal) * 100)
+                        : 0
+                    }%`,
                   }}
                 />
               </div>
@@ -426,9 +501,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         })}
       </div>
 
-      {/* Selected World Banner & Challenges Grid */}
+      {/* Selected World Banner, Difficulty Filter & Challenges Grid */}
       <div className="rounded-2xl border-2 border-arena-border bg-arena-card/90 p-5 shadow-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
           <div>
             <span className="text-xs font-mono text-sky-400 uppercase">
               {selectedWorld.weekReference}
@@ -440,6 +515,27 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               {selectedWorld.description}
             </p>
           </div>
+
+          {/* Difficulty Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-slate-400 font-mono flex items-center gap-1 mr-1">
+              <Filter className="w-3.5 h-3.5" /> Difficulty:
+            </span>
+            {(['ALL', 'EASY', 'MEDIUM', 'CHALLENGE'] as const).map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setDifficultyFilter(tier)}
+                className={`px-2.5 py-1 rounded-lg font-mono font-bold transition ${
+                  difficultyFilter === tier
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
+                }`}
+              >
+                {tier}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -447,6 +543,8 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             const p = progress[ch.id];
             const isDone = Boolean(p?.completed);
             const stars = p?.stars || 0;
+            const tier = getDifficultyTier(ch.difficulty);
+            const engBadge = ENGINE_BADGES[ch.engineType];
 
             return (
               <div
@@ -458,10 +556,18 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 }`}
               >
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-xs font-bold">
-                      #{ch.number} • {ch.difficulty}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-0.5 rounded bg-slate-800 text-sky-300 font-mono text-xs font-bold">
+                        #{ch.number} • {tier}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border ${engBadge.color}`}
+                      >
+                        {engBadge.icon}
+                        {engBadge.typeCode}
+                      </span>
+                    </div>
 
                     <div className="flex items-center gap-1">
                       {[1, 2, 3].map((s) => (
@@ -491,7 +597,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
                 <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
                   <span className="text-xs font-mono text-amber-300">
-                    Reward: {ch.xpReward} XP
+                    Reward: {ch.xpReward} XP • {ch.topicTag}
                   </span>
 
                   <button
@@ -518,4 +624,3 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     </div>
   );
 };
-

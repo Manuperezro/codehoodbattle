@@ -2,6 +2,7 @@ import React from 'react';
 
 const PYTHON_KEYWORDS = new Set([
   'for',
+  'while',
   'in',
   'if',
   'elif',
@@ -12,6 +13,7 @@ const PYTHON_KEYWORDS = new Set([
   'not',
   'True',
   'False',
+  'import',
 ]);
 
 const PYTHON_BUILTINS = new Set([
@@ -19,8 +21,12 @@ const PYTHON_BUILTINS = new Set([
   'input',
   'int',
   'float',
+  'str',
+  'round',
   'range',
   'lower',
+  'random',
+  'randint',
 ]);
 
 const ROBOT_COMMANDS = new Set([
@@ -30,17 +36,33 @@ const ROBOT_COMMANDS = new Set([
   'move_down',
 ]);
 
-export const HighlightedPythonLine: React.FC<{ line: string }> = ({ line }) => {
+export const HighlightedPythonLine: React.FC<{
+  line: string;
+  showWhitespace?: boolean;
+}> = ({ line, showWhitespace = false }) => {
   if (!line) return <span>&nbsp;</span>;
+
+  // Separate leading spaces if showWhitespace is enabled so students can see 4-space indentation clearly
+  const leadingMatch = line.match(/^( +)(.*)$/);
+  const leadingSpaces = showWhitespace && leadingMatch ? leadingMatch[1] : '';
+  const restOfLine = showWhitespace && leadingMatch ? leadingMatch[2] : line;
 
   // Tokenize preserving whitespace, strings, words, numbers and symbols
   const tokens =
-    line.match(/(".*?"|'.*?'|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|\s+|.)/g) || [
-      line,
-    ];
+    restOfLine.match(
+      /(".*?"|'.*?'|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|\s+|.)/g
+    ) || [restOfLine];
 
   return (
     <span className="font-mono whitespace-pre">
+      {leadingSpaces && (
+        <span
+          className="text-sky-400/70 bg-sky-500/10 rounded px-0.5 mr-0.5 select-none"
+          title={`${leadingSpaces.length} leading spaces`}
+        >
+          {'·'.repeat(leadingSpaces.length)}
+        </span>
+      )}
       {tokens.map((token, idx) => {
         if (
           (token.startsWith('"') && token.endsWith('"')) ||
@@ -101,4 +123,3 @@ export const HighlightedPythonLine: React.FC<{ line: string }> = ({ line }) => {
     </span>
   );
 };
-

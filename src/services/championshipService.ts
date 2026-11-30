@@ -580,6 +580,7 @@ export function createNewDemoSession(params: {
   title: string;
   packId: string;
   challengeCount: number;
+  customChallengeIds?: string[];
 }): {
   session: GameSession;
   players: SessionPlayer[];
@@ -587,9 +588,13 @@ export function createNewDemoSession(params: {
 } {
   const pack =
     CHALLENGE_PACKS.find((p) => p.id === params.packId) || CHALLENGE_PACKS[0];
-  const selectedIds = pack.challengeIds.slice(
+  const baseIds =
+    params.customChallengeIds && params.customChallengeIds.length > 0
+      ? params.customChallengeIds
+      : pack.challengeIds;
+  const selectedIds = baseIds.slice(
     0,
-    Math.max(1, Math.min(params.challengeCount, pack.challengeIds.length))
+    Math.max(1, Math.min(params.challengeCount, baseIds.length))
   );
 
   const newSession: GameSession = {
