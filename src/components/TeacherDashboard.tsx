@@ -108,6 +108,7 @@ export const TeacherDashboard: React.FC = () => {
   const [players, setPlayers] = useState<SessionPlayer[]>([]);
   const [submissions, setSubmissions] = useState<RoundSubmission[]>([]);
   const [activeTab, setActiveTab] = useState<'control' | 'analytics'>('control');
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   // Teacher Question, Solution & Student Answers visibility toggles
   const [showCorrectAnswer, setShowCorrectAnswer] = useState<boolean>(false);
@@ -200,8 +201,8 @@ export const TeacherDashboard: React.FC = () => {
       typeof roundIdxOverride === 'number'
         ? roundIdxOverride
         : sData
-        ? sData.current_round_index
-        : session?.currentRoundIndex || 0;
+          ? sData.current_round_index
+          : session?.currentRoundIndex || 0;
 
     if (sData) {
       setSession({
@@ -432,6 +433,7 @@ export const TeacherDashboard: React.FC = () => {
     );
 
     if (isSupabaseConfigured && supabase && verifiedTeacherId) {
+      setSessionError(null);
       const pin = generateSixDigitPin();
       const { data, error } = await supabase
         .from('game_sessions')
@@ -448,22 +450,28 @@ export const TeacherDashboard: React.FC = () => {
         .select('*')
         .single();
 
-      if (!error && data) {
-        setSession({
-          id: data.id,
-          pin: data.pin,
-          title: data.title,
-          teacherId: data.teacher_id,
-          packId: data.pack_id,
-          challengeIds: data.challenge_ids,
-          currentRoundIndex: data.current_round_index,
-          status: data.status,
-          createdAt: data.created_at,
-        });
-        setPlayers([]);
-        setSubmissions([]);
-        setElapsedSeconds(0);
+      if (error || !data) {
+        setSessionError(
+          error?.message ||
+            'Could not create the battle in Supabase. Please check your teacher session and try again.'
+        );
+        return;
       }
+
+      setSession({
+        id: data.id,
+        pin: data.pin,
+        title: data.title,
+        teacherId: data.teacher_id,
+        packId: data.pack_id,
+        challengeIds: data.challenge_ids,
+        currentRoundIndex: data.current_round_index,
+        status: data.status,
+        createdAt: data.created_at,
+      });
+      setPlayers([]);
+      setSubmissions([]);
+      setElapsedSeconds(0);
       return;
     }
 
@@ -556,6 +564,66 @@ export const TeacherDashboard: React.FC = () => {
     setSubmissions(reset.submissions);
   };
 
+  const totalRounds = session?.challengeIds.length || 1;
+  const currentRoundIdx = session?.currentRoundIndex || 0;
+  const currentChallengeId = session?.challengeIds[currentRoundIdx];
+  const currentChallenge =
+    CHALLENGES.find((c) => c.id === currentChallengeId) || CHALLENGES[0];
+
+  // Compute loop visualisation for current challenge when teacher clicks "Show Correct Answer & Hints"
+  // NOTE: Kept above all conditional returns so React's Rules of Hooks are never violated on sign-in/sign-out.
+  const currentChallengeLoopVis = React.useMemo(() => {
+    if (!currentChallenge) return undefined;
+    if (currentChallenge.loopVisualisation) {
+      return currentChallenge.loopVisualisation;
+    }
+    const codeToTrace =
+      currentChallenge.engineType === 'predict_output'
+        ? currentChallenge.initialLines.join('\n')
+        : currentChallenge.correctSolution;
+    const sim = simulatePythonProgram(
+      codeToTrace,
+      currentChallenge.simulatedInputs || [],
+      undefined,
+      currentChallenge.simulatedRandomValues || []
+    );
+    return sim.loopVisualisation;
+  }, [currentChallenge]);
+
+  // Compute class topic-by-topic performance across the active session
+  const sessionTopicBreakdown = React.useMemo(() => {
+    if (!session) return [];
+    const topicMap = new Map<
+      TopicTag,
+      {
+        topic: TopicTag;
+        roundCount: number;
+        totalPossibleSolves: number;
+        actualSolves: number;
+      }
+    >();
+
+    session.challengeIds.forEach((cid, rIdx) => {
+      const ch = CHALLENGES.find((c) => c.id === cid);
+      if (!ch) return;
+      const existing = topicMap.get(ch.topicTag) || {
+        topic: ch.topicTag,
+        roundCount: 0,
+        totalPossibleSolves: 0,
+        actualSolves: 0,
+      };
+      existing.roundCount += 1;
+      existing.totalPossibleSolves += Math.max(1, players.length);
+      const roundSolves = submissions.filter(
+        (s) => s.roundIndex === rIdx && s.isCorrect
+      ).length;
+      existing.actualSolves += roundSolves;
+      topicMap.set(ch.topicTag, existing);
+    });
+
+    return Array.from(topicMap.values());
+  }, [session, players.length, submissions]);
+
   // Teacher Login Screen when Supabase is configured and teacher not yet signed in
   if (isSupabaseConfigured && !isTeacherAuthenticated) {
     return (
@@ -615,7 +683,7 @@ export const TeacherDashboard: React.FC = () => {
                 <div>{authError}</div>
                 {unregisteredUuid && (
                   <pre className="p-2 rounded bg-slate-950 text-amber-300 font-mono text-[11px] overflow-x-auto select-all">
-{`insert into public.teacher_profiles (id, display_name)
+                    {`insert into public.teacher_profiles (id, display_name)
 values ('${unregisteredUuid}', 'Profesor')
 on conflict (id) do nothing;`}
                   </pre>
@@ -635,12 +703,6 @@ on conflict (id) do nothing;`}
     );
   }
 
-  const totalRounds = session?.challengeIds.length || 1;
-  const currentRoundIdx = session?.currentRoundIndex || 0;
-  const currentChallengeId = session?.challengeIds[currentRoundIdx];
-  const currentChallenge =
-    CHALLENGES.find((c) => c.id === currentChallengeId) || CHALLENGES[0];
-
   const submittedCount = players.filter((p) => p.currentRoundSubmitted).length;
   const leaderboardEntries = buildLeaderboardEntries(
     players,
@@ -652,59 +714,6 @@ on conflict (id) do nothing;`}
     (s) => s.roundIndex === currentRoundIdx
   );
 
-  // Compute loop visualisation for current challenge when teacher clicks "Show Correct Answer & Hints"
-  const currentChallengeLoopVis = React.useMemo(() => {
-    if (!currentChallenge) return undefined;
-    if (currentChallenge.loopVisualisation) {
-      return currentChallenge.loopVisualisation;
-    }
-    const codeToTrace =
-      currentChallenge.engineType === 'predict_output'
-        ? currentChallenge.initialLines.join('\n')
-        : currentChallenge.correctSolution;
-    const sim = simulatePythonProgram(
-      codeToTrace,
-      currentChallenge.simulatedInputs || [],
-      undefined,
-      currentChallenge.simulatedRandomValues || []
-    );
-    return sim.loopVisualisation;
-  }, [currentChallenge]);
-
-  // Compute class topic-by-topic performance across the active session
-  const sessionTopicBreakdown = React.useMemo(() => {
-    if (!session) return [];
-    const topicMap = new Map<
-      TopicTag,
-      {
-        topic: TopicTag;
-        roundCount: number;
-        totalPossibleSolves: number;
-        actualSolves: number;
-      }
-    >();
-
-    session.challengeIds.forEach((cid, rIdx) => {
-      const ch = CHALLENGES.find((c) => c.id === cid);
-      if (!ch) return;
-      const existing = topicMap.get(ch.topicTag) || {
-        topic: ch.topicTag,
-        roundCount: 0,
-        totalPossibleSolves: 0,
-        actualSolves: 0,
-      };
-      existing.roundCount += 1;
-      existing.totalPossibleSolves += Math.max(1, players.length);
-      const roundSolves = submissions.filter(
-        (s) => s.roundIndex === rIdx && s.isCorrect
-      ).length;
-      existing.actualSolves += roundSolves;
-      topicMap.set(ch.topicTag, existing);
-    });
-
-    return Array.from(topicMap.values());
-  }, [session, players.length, submissions]);
-
   const remainingCountdown =
     countdownTarget !== null
       ? Math.max(0, countdownTarget - elapsedSeconds)
@@ -713,8 +722,8 @@ on conflict (id) do nothing;`}
   const averageScore =
     players.length > 0
       ? Math.round(
-          players.reduce((acc, p) => acc + p.totalScore, 0) / players.length
-        )
+        players.reduce((acc, p) => acc + p.totalScore, 0) / players.length
+      )
       : 0;
 
   const studentViewLabels: Record<GameSession['status'], string> = {
@@ -763,11 +772,10 @@ on conflict (id) do nothing;`}
           <button
             type="button"
             onClick={() => setActiveTab('control')}
-            className={`px-4 py-2 rounded-xl font-semibold text-sm transition flex items-center gap-1.5 ${
-              activeTab === 'control'
-                ? 'bg-sky-500 text-slate-950 font-bold'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
+            className={`px-4 py-2 rounded-xl font-semibold text-sm transition flex items-center gap-1.5 ${activeTab === 'control'
+              ? 'bg-sky-500 text-slate-950 font-bold'
+              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
           >
             <Shield className="w-4 h-4" /> Live Session Control
           </button>
@@ -775,11 +783,10 @@ on conflict (id) do nothing;`}
           <button
             type="button"
             onClick={() => setActiveTab('analytics')}
-            className={`px-4 py-2 rounded-xl font-semibold text-sm transition flex items-center gap-1.5 ${
-              activeTab === 'analytics'
-                ? 'bg-sky-500 text-slate-950 font-bold'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
+            className={`px-4 py-2 rounded-xl font-semibold text-sm transition flex items-center gap-1.5 ${activeTab === 'analytics'
+              ? 'bg-sky-500 text-slate-950 font-bold'
+              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
           >
             <BarChart3 className="w-4 h-4" /> Class Analytics &amp; Topic Breakdown
           </button>
@@ -835,11 +842,10 @@ on conflict (id) do nothing;`}
                     <button
                       type="button"
                       onClick={() => setSelectionMode('pack')}
-                      className={`py-2 px-3 rounded-xl font-semibold text-xs border transition ${
-                        selectionMode === 'pack'
-                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
-                      }`}
+                      className={`py-2 px-3 rounded-xl font-semibold text-xs border transition ${selectionMode === 'pack'
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
+                        }`}
                     >
                       Battle Mode Packs
                     </button>
@@ -849,11 +855,10 @@ on conflict (id) do nothing;`}
                         setSelectionMode('topics');
                         setChallengeCount(Math.min(12, customFilteredIds.length));
                       }}
-                      className={`py-2 px-3 rounded-xl font-semibold text-xs border transition flex items-center justify-center gap-1 ${
-                        selectionMode === 'topics'
-                          ? 'bg-teal-500/20 border-teal-400 text-teal-200 font-bold'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
-                      }`}
+                      className={`py-2 px-3 rounded-xl font-semibold text-xs border transition flex items-center justify-center gap-1 ${selectionMode === 'topics'
+                        ? 'bg-teal-500/20 border-teal-400 text-teal-200 font-bold'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-600'
+                        }`}
                     >
                       <Filter className="w-3.5 h-3.5" /> Custom Topics
                     </button>
@@ -878,11 +883,10 @@ on conflict (id) do nothing;`}
                             setSelectedPackId(p.id);
                             setChallengeCount(p.challengeIds.length);
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition ${
-                            selectedPackId === p.id
-                              ? 'bg-sky-500 text-slate-950 border-sky-400 font-bold'
-                              : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition ${selectedPackId === p.id
+                            ? 'bg-sky-500 text-slate-950 border-sky-400 font-bold'
+                            : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                            }`}
                         >
                           {p.badgeLabel || p.name}
                         </button>
@@ -957,11 +961,10 @@ on conflict (id) do nothing;`}
                               key={tier}
                               type="button"
                               onClick={() => toggleDifficulty(tier)}
-                              className={`px-2 py-1 rounded text-[11px] font-mono border transition ${
-                                selectedDifficulties.includes(tier)
-                                  ? 'bg-teal-500/25 border-teal-400 text-teal-200 font-bold'
-                                  : 'bg-slate-900 border-slate-800 text-slate-500'
-                              }`}
+                              className={`px-2 py-1 rounded text-[11px] font-mono border transition ${selectedDifficulties.includes(tier)
+                                ? 'bg-teal-500/25 border-teal-400 text-teal-200 font-bold'
+                                : 'bg-slate-900 border-slate-800 text-slate-500'
+                                }`}
                             >
                               {tier}
                             </button>
@@ -991,6 +994,15 @@ on conflict (id) do nothing;`}
                     className="w-full accent-sky-400"
                   />
                 </div>
+
+                {sessionError && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-200 text-xs"
+                  >
+                    {sessionError}
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -1024,11 +1036,10 @@ on conflict (id) do nothing;`}
                         key={`${cid}-${idx}`}
                         type="button"
                         onClick={() => handleSessionControl('active', idx)}
-                        className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition flex items-center justify-between gap-2 ${
-                          isCurrent
-                            ? 'bg-sky-500/20 border-sky-400 text-white font-bold'
-                            : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:border-slate-600'
-                        }`}
+                        className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition flex items-center justify-between gap-2 ${isCurrent
+                          ? 'bg-sky-500/20 border-sky-400 text-white font-bold'
+                          : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:border-slate-600'
+                          }`}
                       >
                         <span className="truncate">
                           <span className="font-mono text-sky-400 mr-1.5">
@@ -1072,11 +1083,10 @@ on conflict (id) do nothing;`}
                   <div className="flex flex-wrap items-center gap-3">
                     {/* Live Round Timer Box */}
                     <div
-                      className={`px-5 py-3 rounded-2xl border-2 text-center shadow-lg ${
-                        remainingCountdown !== null && remainingCountdown <= 15
-                          ? 'bg-rose-950/80 border-rose-500 text-rose-200 animate-pulse'
-                          : 'bg-slate-950 border-sky-500/60 text-white'
-                      }`}
+                      className={`px-5 py-3 rounded-2xl border-2 text-center shadow-lg ${remainingCountdown !== null && remainingCountdown <= 15
+                        ? 'bg-rose-950/80 border-rose-500 text-rose-200 animate-pulse'
+                        : 'bg-slate-950 border-sky-500/60 text-white'
+                        }`}
                     >
                       <div className="text-[11px] font-mono uppercase text-sky-300 font-bold flex items-center justify-center gap-1">
                         <Clock className="w-3.5 h-3.5" />
@@ -1121,13 +1131,12 @@ on conflict (id) do nothing;`}
                         type="button"
                         onClick={() => handleSessionControl('active', idx)}
                         title={`Jump to Round ${idx + 1}`}
-                        className={`h-2.5 flex-1 rounded-full transition-all ${
-                          idx === currentRoundIdx
-                            ? 'bg-sky-400 ring-2 ring-sky-300/50'
-                            : idx < currentRoundIdx
+                        className={`h-2.5 flex-1 rounded-full transition-all ${idx === currentRoundIdx
+                          ? 'bg-sky-400 ring-2 ring-sky-300/50'
+                          : idx < currentRoundIdx
                             ? 'bg-emerald-500/80'
                             : 'bg-slate-800 hover:bg-slate-700'
-                        }`}
+                          }`}
                       />
                     ))}
                   </div>
@@ -1153,11 +1162,10 @@ on conflict (id) do nothing;`}
                           setCountdownTarget(preset.val);
                           setElapsedSeconds(0);
                         }}
-                        className={`px-2.5 py-1 rounded-lg font-mono transition ${
-                          countdownTarget === preset.val
-                            ? 'bg-sky-500 text-slate-950 font-bold'
-                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
-                        }`}
+                        className={`px-2.5 py-1 rounded-lg font-mono transition ${countdownTarget === preset.val
+                          ? 'bg-sky-500 text-slate-950 font-bold'
+                          : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
+                          }`}
                       >
                         {preset.label}
                       </button>
@@ -1370,11 +1378,10 @@ on conflict (id) do nothing;`}
                       sound.playClick();
                       setShowCorrectAnswer((prev) => !prev);
                     }}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-display font-bold text-sm border transition ${
-                      showCorrectAnswer
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-lg shadow-amber-500/20'
-                        : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-500/40'
-                    }`}
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-display font-bold text-sm border transition ${showCorrectAnswer
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-lg shadow-amber-500/20'
+                      : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-500/40'
+                      }`}
                   >
                     {showCorrectAnswer ? (
                       <>
@@ -1433,7 +1440,7 @@ on conflict (id) do nothing;`}
                     </div>
                     <div className="space-y-1.5 font-mono text-sm sm:text-base pt-1">
                       {(currentChallenge.engineType === 'code_builder' &&
-                      currentChallenge.shuffledBlocks
+                        currentChallenge.shuffledBlocks
                         ? currentChallenge.shuffledBlocks
                         : currentChallenge.initialLines
                       ).map((line, i) => (
@@ -1601,11 +1608,10 @@ on conflict (id) do nothing;`}
                       return (
                         <div
                           key={p.id}
-                          className={`p-3.5 rounded-xl border transition space-y-2 ${
-                            p.currentRoundSubmitted
-                              ? 'bg-emerald-950/20 border-emerald-500/50'
-                              : 'bg-slate-950 border-slate-800'
-                          }`}
+                          className={`p-3.5 rounded-xl border transition space-y-2 ${p.currentRoundSubmitted
+                            ? 'bg-emerald-950/20 border-emerald-500/50'
+                            : 'bg-slate-950 border-slate-800'
+                            }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-display font-bold text-white text-sm flex items-center gap-2">
@@ -1735,8 +1741,8 @@ on conflict (id) do nothing;`}
                   const pct =
                     item.totalPossibleSolves > 0
                       ? Math.round(
-                          (item.actualSolves / item.totalPossibleSolves) * 100
-                        )
+                        (item.actualSolves / item.totalPossibleSolves) * 100
+                      )
                       : 0;
                   return (
                     <div
