@@ -2130,3 +2130,4 @@ export const EXPANSION_CHALLENGES: Challenge[] = [
     xpReward: 200,
   },
 ];
+

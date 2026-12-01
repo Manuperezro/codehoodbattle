@@ -64,11 +64,10 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
           <button
             type="button"
             onClick={() => setShowWhitespace((prev) => !prev)}
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded border font-mono transition ${
-              showWhitespace
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded border font-mono transition ${showWhitespace
                 ? 'bg-teal-500/20 text-teal-200 border-teal-400/50 font-bold'
                 : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-            }`}
+              }`}
             title="Show or hide visible leading spaces (····) for Python indentation"
           >
             <Eye className="w-3.5 h-3.5" />
@@ -150,11 +149,10 @@ export const GuidedCodeEditor: React.FC<GuidedCodeEditorProps> = ({
           return (
             <div
               key={idx}
-              className={`flex flex-col gap-1 px-3 py-2 rounded-lg transition border-2 ${
-                isFocused
+              className={`flex flex-col gap-1 px-3 py-2 rounded-lg transition border-2 ${isFocused
                   ? 'bg-sky-950/40 border-sky-400 shadow-[0_0_15px_rgba(14,165,233,0.2)]'
                   : 'bg-slate-900/90 border-sky-500/40 hover:border-sky-400/70'
-              }`}
+                }`}
             >
               <div className="flex items-center gap-3">
                 <label

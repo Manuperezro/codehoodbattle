@@ -132,11 +132,10 @@ export const LoopVisualiser: React.FC<LoopVisualiserProps> = ({
               return (
                 <React.Fragment key={`${val}-${idx}`}>
                   <div
-                    className={`px-3.5 py-2 rounded-xl border-2 font-mono transition-all duration-300 ${
-                      isVisible
+                    className={`px-3.5 py-2 rounded-xl border-2 font-mono transition-all duration-300 ${isVisible
                         ? 'bg-emerald-950/60 border-emerald-400 text-emerald-200 scale-100 opacity-100'
                         : 'bg-slate-900 border-slate-800 text-slate-600 scale-95 opacity-40'
-                    }`}
+                      }`}
                   >
                     <div className="text-[10px] uppercase text-emerald-400 font-bold">
                       Turn {idx + 1}
@@ -157,11 +156,10 @@ export const LoopVisualiser: React.FC<LoopVisualiserProps> = ({
 
             {/* Excluded Stop Value Card */}
             <div
-              className={`px-3.5 py-2 rounded-xl border-2 font-mono transition-all duration-300 ${
-                activeStep >= totalSteps
+              className={`px-3.5 py-2 rounded-xl border-2 font-mono transition-all duration-300 ${activeStep >= totalSteps
                   ? 'bg-rose-950/60 border-rose-500/80 text-rose-200 scale-100 opacity-100'
                   : 'bg-slate-900 border-slate-800 text-slate-600 scale-95 opacity-40'
-              }`}
+                }`}
             >
               <div className="text-[10px] uppercase text-rose-400 font-bold flex items-center gap-1">
                 <XCircle className="w-3 h-3" /> Outside Range
@@ -267,11 +265,10 @@ export const LoopVisualiser: React.FC<LoopVisualiserProps> = ({
       </div>
 
       <div
-        className={`flex items-start gap-2 text-xs sm:text-sm p-3 rounded-xl border ${
-          isInfiniteLoop
+        className={`flex items-start gap-2 text-xs sm:text-sm p-3 rounded-xl border ${isInfiniteLoop
             ? 'bg-rose-950/50 border-rose-500/50 text-rose-200'
             : 'bg-slate-950/70 border-fuchsia-500/30 text-fuchsia-200'
-        }`}
+          }`}
       >
         {isInfiniteLoop && (
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />

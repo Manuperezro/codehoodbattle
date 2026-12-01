@@ -105,8 +105,8 @@ describe('Python Code Arena 2.0 — Curriculum & 70 Challenges Integrity', () =>
         challenge.engineType === 'code_builder' && challenge.shuffledBlocks
           ? challenge.shuffledBlocks.join('\n')
           : challenge.engineType === 'robot_programmer' && challenge.robotConfig
-          ? challenge.robotConfig.starterCommands.join('\n')
-          : challenge.initialLines.join('\n');
+            ? challenge.robotConfig.starterCommands.join('\n')
+            : challenge.initialLines.join('\n');
 
       const result = validateChallengeSubmission(challenge, initialJoined);
       expect(

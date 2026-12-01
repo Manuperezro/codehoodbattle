@@ -246,21 +246,21 @@ export function simulatePythonProgram(
   // Robot state if robotConfig is provided
   const robotState = robotConfig
     ? {
-        x: robotConfig.start.x,
-        y: robotConfig.start.y,
-        dir: robotConfig.start.dir,
-        path: [
-          {
-            x: robotConfig.start.x,
-            y: robotConfig.start.y,
-            dir: robotConfig.start.dir,
-            status: 'moving' as 'moving' | 'obstacle' | 'out_of_bounds' | 'goal',
-          },
-        ],
-        crashed: false,
-        crashReason: '',
-        crashPattern: '',
-      }
+      x: robotConfig.start.x,
+      y: robotConfig.start.y,
+      dir: robotConfig.start.dir,
+      path: [
+        {
+          x: robotConfig.start.x,
+          y: robotConfig.start.y,
+          dir: robotConfig.start.dir,
+          status: 'moving' as 'moving' | 'obstacle' | 'out_of_bounds' | 'goal',
+        },
+      ],
+      crashed: false,
+      crashReason: '',
+      crashPattern: '',
+    }
     : undefined;
 
   const applyRobotMove = (dx: number, dy: number, dir: RobotDirection) => {
@@ -774,13 +774,11 @@ export function simulatePythonProgram(
           ) {
             throw {
               type: 'IndentationError',
-              message: `Line ${
-                bodyStart < parsedLines.length
+              message: `Line ${bodyStart < parsedLines.length
                   ? parsedLines[bodyStart].lineNumber
                   : parsedLines[headerIdx].lineNumber
-              }: IndentationError: expected an indented block (4 spaces) after '${
-                parsedLines[headerIdx].text
-              }'.`,
+                }: IndentationError: expected an indented block (4 spaces) after '${parsedLines[headerIdx].text
+                }'.`,
               pattern: 'missing_indent',
             };
           }
@@ -890,11 +888,10 @@ export function simulatePythonProgram(
         ) {
           throw {
             type: 'IndentationError',
-            message: `Line ${
-              bodyStart < parsedLines.length
+            message: `Line ${bodyStart < parsedLines.length
                 ? parsedLines[bodyStart].lineNumber
                 : lineNumber
-            }: IndentationError: expected an indented block (4 spaces) inside the for loop.`,
+              }: IndentationError: expected an indented block (4 spaces) inside the for loop.`,
             pattern: 'missing_indent',
           };
         }
@@ -945,7 +942,7 @@ export function simulatePythonProgram(
             valuesGenerated,
             excludedValue: val,
             iterations: visIterations,
-            summaryText: `Start = ${start} • Stop = ${stop} (excluded) • Step = ${step > 0 ? `+${step}` : step}. At ${ loopVar } = ${val}, ${val} reaches/passes the excluded stop value (${stop}), so the loop stops!`,
+            summaryText: `Start = ${start} • Stop = ${stop} (excluded) • Step = ${step > 0 ? `+${step}` : step}. At ${loopVar} = ${val}, ${val} reaches/passes the excluded stop value (${stop}), so the loop stops!`,
           };
         }
 
@@ -963,11 +960,10 @@ export function simulatePythonProgram(
         ) {
           throw {
             type: 'IndentationError',
-            message: `Line ${
-              bodyStart < parsedLines.length
+            message: `Line ${bodyStart < parsedLines.length
                 ? parsedLines[bodyStart].lineNumber
                 : lineNumber
-            }: IndentationError: expected an indented block (4 spaces) inside the while loop.`,
+              }: IndentationError: expected an indented block (4 spaces) inside the while loop.`,
             pattern: 'missing_indent',
           };
         }

@@ -152,11 +152,10 @@ export const App: React.FC = () => {
                   2.0
                 </span>
                 <span
-                  className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border ${
-                    isSupabaseConfigured
+                  className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border ${isSupabaseConfigured
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                       : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                  }`}
+                    }`}
                 >
                   {isSupabaseConfigured ? 'Live Cloud' : 'Demo Mode'}
                 </span>
@@ -178,11 +177,10 @@ export const App: React.FC = () => {
                 sound.playClick();
                 setView('join');
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display font-bold text-sm transition ${
-                view === 'join'
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display font-bold text-sm transition ${view === 'join'
                   ? 'bg-gradient-to-r from-sky-500 to-teal-400 text-slate-950 shadow-md'
                   : 'bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/40'
-              }`}
+                }`}
             >
               <Gamepad2 className="w-4 h-4" />
               Join Game
@@ -194,11 +192,10 @@ export const App: React.FC = () => {
                 sound.playClick();
                 setView('practice');
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display font-bold text-sm transition ${
-                view === 'practice'
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display font-bold text-sm transition ${view === 'practice'
                   ? 'bg-sky-500 text-slate-950 shadow-md'
                   : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700'
-              }`}
+                }`}
             >
               <BookOpen className="w-4 h-4" />
               Practice Arena ({completedCount}/{CHALLENGES.length})
@@ -210,11 +207,10 @@ export const App: React.FC = () => {
                 sound.playClick();
                 setView('teacher');
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display font-bold text-sm transition ${
-                view === 'teacher'
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-display font-bold text-sm transition ${view === 'teacher'
                   ? 'bg-amber-500 text-slate-950 shadow-md'
                   : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700'
-              }`}
+                }`}
             >
               <Monitor className="w-4 h-4" />
               Teacher

@@ -395,11 +395,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   <div
                     className="h-full bg-gradient-to-r from-sky-500 to-teal-400"
                     style={{
-                      width: `${
-                        stat.total > 0
+                      width: `${stat.total > 0
                           ? Math.round((stat.completed / stat.total) * 100)
                           : 0
-                      }%`,
+                        }%`,
                     }}
                   />
                 </div>
@@ -418,20 +417,18 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 return (
                   <div
                     key={badge.id}
-                    className={`p-3 rounded-xl border flex items-start gap-3 transition ${
-                      unlocked
+                    className={`p-3 rounded-xl border flex items-start gap-3 transition ${unlocked
                         ? 'bg-gradient-to-br from-amber-500/20 to-orange-500/10 border-amber-400/60 text-white shadow-md'
                         : 'bg-slate-950/70 border-slate-800 text-slate-500 opacity-70'
-                    }`}
+                      }`}
                   >
                     <span className="text-2xl select-none" aria-hidden="true">
                       {badge.icon}
                     </span>
                     <div>
                       <div
-                        className={`text-xs font-display font-bold ${
-                          unlocked ? 'text-amber-300' : 'text-slate-400'
-                        }`}
+                        className={`text-xs font-display font-bold ${unlocked ? 'text-amber-300' : 'text-slate-400'
+                          }`}
                       >
                         {badge.title}
                       </div>
@@ -464,11 +461,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 sound.playClick();
                 setSelectedWorldId(world.id);
               }}
-              className={`text-left p-3 rounded-xl border-2 transition flex flex-col justify-between ${
-                isSelected
+              className={`text-left p-3 rounded-xl border-2 transition flex flex-col justify-between ${isSelected
                   ? 'border-sky-400 bg-sky-950/50 shadow-lg shadow-sky-500/15'
                   : 'border-arena-border bg-arena-card/70 hover:border-slate-600'
-              }`}
+                }`}
             >
               <div>
                 <div className="flex items-center justify-between gap-1 mb-1">
@@ -488,11 +484,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 <div
                   className={`h-full bg-gradient-to-r ${world.accentColor}`}
                   style={{
-                    width: `${
-                      worldTotal > 0
+                    width: `${worldTotal > 0
                         ? Math.round((worldSolved / worldTotal) * 100)
                         : 0
-                    }%`,
+                      }%`,
                   }}
                 />
               </div>
@@ -526,11 +521,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                 key={tier}
                 type="button"
                 onClick={() => setDifficultyFilter(tier)}
-                className={`px-2.5 py-1 rounded-lg font-mono font-bold transition ${
-                  difficultyFilter === tier
+                className={`px-2.5 py-1 rounded-lg font-mono font-bold transition ${difficultyFilter === tier
                     ? 'bg-sky-500 text-slate-950'
                     : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'
-                }`}
+                  }`}
               >
                 {tier}
               </button>
@@ -549,11 +543,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             return (
               <div
                 key={ch.id}
-                className={`rounded-xl border-2 p-4 flex flex-col justify-between gap-4 transition ${
-                  isDone
+                className={`rounded-xl border-2 p-4 flex flex-col justify-between gap-4 transition ${isDone
                     ? 'border-emerald-500/50 bg-emerald-950/15'
                     : 'border-slate-800 bg-slate-900/90 hover:border-sky-500/50'
-                }`}
+                  }`}
               >
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -573,11 +566,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       {[1, 2, 3].map((s) => (
                         <Star
                           key={s}
-                          className={`w-4 h-4 ${
-                            s <= stars
+                          className={`w-4 h-4 ${s <= stars
                               ? 'text-amber-400 fill-amber-400'
                               : 'text-slate-700'
-                          }`}
+                            }`}
                         />
                       ))}
                     </div>
@@ -606,11 +598,10 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                       sound.playClick();
                       setActiveChallengeId(ch.id);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold text-sm transition ${
-                      isDone
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold text-sm transition ${isDone
                         ? 'bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40'
                         : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                    }`}
+                      }`}
                   >
                     <Play className="w-4 h-4 fill-current" />
                     {isDone ? 'Play Again' : 'Start Challenge'}

@@ -202,9 +202,8 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
       challenge.engineType === 'spot_the_bug' &&
       challenge.spotBugConfig
     ) {
-      submissionText = `SPOT_BUG:line=${
-        spotLineIdx !== null ? spotLineIdx : -1
-      }:option=${spotOptionId}`;
+      submissionText = `SPOT_BUG:line=${spotLineIdx !== null ? spotLineIdx : -1
+        }:option=${spotOptionId}`;
     }
 
     const nextAttempts = attempts + 1;
@@ -287,11 +286,10 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
                 {[1, 2, 3].map((s) => (
                   <Star
                     key={s}
-                    className={`w-4 h-4 ${
-                      s <= potentialStars
+                    className={`w-4 h-4 ${s <= potentialStars
                         ? 'text-amber-400 fill-amber-400'
                         : 'text-slate-600'
-                    }`}
+                      }`}
                   />
                 ))}
                 <span className="ml-1.5 font-mono font-bold text-amber-300">
@@ -475,13 +473,12 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
 
       {/* Simulated Terminal Output & Educational Feedback Panel */}
       <div
-        className={`rounded-2xl border-2 p-4 shadow-xl transition space-y-4 ${
-          !validation
+        className={`rounded-2xl border-2 p-4 shadow-xl transition space-y-4 ${!validation
             ? 'border-arena-border bg-slate-950/90'
             : validation.isValid
-            ? 'border-emerald-500/70 bg-emerald-950/25'
-            : 'border-amber-500/70 bg-amber-950/20'
-        }`}
+              ? 'border-emerald-500/70 bg-emerald-950/25'
+              : 'border-amber-500/70 bg-amber-950/20'
+          }`}
         role="status"
         aria-live="polite"
       >
@@ -513,11 +510,10 @@ export const ChallengeArena: React.FC<ChallengeArenaProps> = ({
 
             {/* Primary Result & Feedback Banner */}
             <div
-              className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border ${
-                validation.isValid
+              className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border ${validation.isValid
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
                   : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-              }`}
+                }`}
             >
               <div className="flex items-start gap-2.5">
                 {validation.isValid ? (

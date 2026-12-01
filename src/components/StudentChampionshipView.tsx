@@ -515,11 +515,10 @@ export const StudentChampionshipView: React.FC = () => {
               {allPlayers.map((p) => (
                 <span
                   key={p.id}
-                  className={`px-3 py-1.5 rounded-xl font-display text-sm font-semibold border ${
-                    p.id === player.id
+                  className={`px-3 py-1.5 rounded-xl font-display text-sm font-semibold border ${p.id === player.id
                       ? 'bg-sky-500/25 border-sky-400 text-sky-200'
                       : 'bg-slate-900 border-slate-700 text-slate-300'
-                  }`}
+                    }`}
                 >
                   {p.nickname}
                 </span>
@@ -731,13 +730,12 @@ export const StudentChampionshipView: React.FC = () => {
                     </div>
                     <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
                       <div
-                        className={`h-full ${
-                          pct >= 80
+                        className={`h-full ${pct >= 80
                             ? 'bg-emerald-400'
                             : pct >= 50
-                            ? 'bg-amber-400'
-                            : 'bg-rose-400'
-                        }`}
+                              ? 'bg-amber-400'
+                              : 'bg-rose-400'
+                          }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -815,15 +813,14 @@ export const StudentChampionshipView: React.FC = () => {
               <div
                 key={`${cid}-${rIdx}`}
                 title={`Round ${rIdx + 1}${isSolved ? ' (Solved)' : isCurrent ? ' (Current)' : ''}`}
-                className={`h-2 flex-1 rounded-full transition-all ${
-                  isSolved
+                className={`h-2 flex-1 rounded-full transition-all ${isSolved
                     ? 'bg-emerald-400'
                     : isCurrent
-                    ? 'bg-sky-400 animate-pulse'
-                    : isPast
-                    ? 'bg-slate-600'
-                    : 'bg-slate-800'
-                }`}
+                      ? 'bg-sky-400 animate-pulse'
+                      : isPast
+                        ? 'bg-slate-600'
+                        : 'bg-slate-800'
+                  }`}
               />
             );
           })}

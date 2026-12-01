@@ -57,19 +57,17 @@ export const SpotTheBugEngine: React.FC<SpotTheBugEngineProps> = ({
                   sound.playClick();
                   onSelectLine(idx);
                 }}
-                className={`w-full text-left flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border-2 transition focus:outline-none focus:ring-2 focus:ring-rose-400 ${
-                  isSelected
+                className={`w-full text-left flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border-2 transition focus:outline-none focus:ring-2 focus:ring-rose-400 ${isSelected
                     ? 'bg-rose-950/50 border-rose-400 shadow-[0_0_15px_rgba(244,63,94,0.2)]'
                     : 'bg-slate-900/80 border-slate-800 hover:border-rose-500/50'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3 overflow-x-auto">
                   <span
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono font-bold shrink-0 ${
-                      isSelected
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono font-bold shrink-0 ${isSelected
                         ? 'bg-rose-500 text-slate-950'
                         : 'bg-slate-800 text-slate-400'
-                    }`}
+                      }`}
                   >
                     {idx + 1}
                   </span>
@@ -77,11 +75,10 @@ export const SpotTheBugEngine: React.FC<SpotTheBugEngineProps> = ({
                 </div>
 
                 <span
-                  className={`text-xs font-mono px-2.5 py-1 rounded-lg border shrink-0 flex items-center gap-1 ${
-                    isSelected
+                  className={`text-xs font-mono px-2.5 py-1 rounded-lg border shrink-0 flex items-center gap-1 ${isSelected
                       ? 'bg-rose-500/20 border-rose-400 text-rose-200 font-bold'
                       : 'bg-slate-950 border-slate-800 text-slate-400'
-                  }`}
+                    }`}
                 >
                   <Bug className="w-3.5 h-3.5" />
                   {isSelected ? 'Bug Flagged' : 'Flag Line'}
@@ -117,18 +114,16 @@ export const SpotTheBugEngine: React.FC<SpotTheBugEngineProps> = ({
                   sound.playClick();
                   onSelectOption(opt.id);
                 }}
-                className={`w-full text-left p-3.5 rounded-xl border-2 transition flex items-start gap-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 ${
-                  isChosen
+                className={`w-full text-left p-3.5 rounded-xl border-2 transition flex items-start gap-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 ${isChosen
                     ? 'bg-sky-950/60 border-sky-400 text-white font-semibold'
                     : 'bg-slate-950/90 border-slate-800 text-slate-200 hover:border-slate-600'
-                }`}
+                  }`}
               >
                 <div
-                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
-                    isChosen
+                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${isChosen
                       ? 'border-sky-300 bg-sky-400 text-slate-950'
                       : 'border-slate-600'
-                  }`}
+                    }`}
                 >
                   {isChosen && <CheckCircle2 className="w-3.5 h-3.5" />}
                 </div>
